@@ -125,6 +125,13 @@ video{width:100%;border-radius:10px;margin-top:8px;background:#000}
 .badge.off{opacity:.5;border-style:dashed}
 .badge.on{border-color:var(--gold);background:var(--gold-bg)}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:488px;margin:0 auto;background:var(--ink);color:var(--chalk);padding:14px 16px;border-radius:10px;font-weight:700;z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.field{width:100%;min-height:50px;font:inherit;font-size:18px;padding:0 12px;background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:10px;margin:6px 0}
+select.field{appearance:auto}
+#lock{position:fixed;inset:0;z-index:40;background:var(--chalk);display:none;align-items:center;justify-content:center;padding:24px}
+#lock.show{display:flex}
+#lock .box{width:100%;max-width:360px}
+#lock h1{font-size:44px;margin-bottom:4px}
+.linkbtn{color:var(--mute);text-decoration:underline;font-size:14px;margin-top:18px}
 .warnbar{background:var(--rust);color:#fff;padding:10px 16px;font-size:14px;text-align:center}
 </style>
 </head>
@@ -132,6 +139,7 @@ video{width:100%;border-radius:10px;margin-top:8px;background:#000}
 <div id="app"></div>
 <div id="sheet" aria-modal="true" role="dialog"><div class="scrim" data-act="closeSheet"></div><div class="panel" id="panel"></div></div>
 <div id="toastbox" aria-live="polite"></div>
+<div id="lock" role="dialog" aria-modal="true" aria-label="Locked"></div>
 
 <script>
 "use strict";
@@ -391,6 +399,7 @@ function viewData(){
   '<div class="card"><b>Rules</b>'+
   '<label class="cue" style="border:0"><input type="checkbox" id="needProof"'+(S.settings.needProof?' checked':'')+'><span>Require a proof clip on at least one clean session before a level counts as mastered</span></label>'+
   '<p class="muted">A level is mastered after '+NEEDED_DAYS+' clean sessions on different days. A clean session means every set hit the target, every form check ticked, and no pain.</p></div>'+
+  lockCard()+
   '<div class="card"><b>Install on your phone</b>'+
   '<p class="muted">iPhone: open in Safari, tap Share, then Add to Home Screen. Android: open in Chrome, tap the menu, then Install app. After that, use the home-screen icon every time so your data stays in one place.</p></div>'+
   '<div class="card"><b>Reset</b><p class="muted">Deletes every session on this device.</p><button class="btn danger" data-act="reset">Erase all data</button></div>';
@@ -507,6 +516,74 @@ async function importFile(file){
   }catch(e){ toast("That file isn't a Rungs backup."); }
 }
 
+/* ---------- app lock ---------- */
+/* A lock screen for this device. The password is never stored: only a salted
+   PBKDF2 hash, in a separate key so backups and restores never touch it. */
+const LKEY = "rungs.lock";
+const te = new TextEncoder();
+const b64 = u => btoa(String.fromCharCode(...u));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const canLock = !!(window.crypto && crypto.subtle);
+async function hashPw(pw, salt){
+  const k = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({name:"PBKDF2", salt, iterations:150000, hash:"SHA-256"}, k, 256);
+  return b64(new Uint8Array(bits));
+}
+function getLock(){ try{ return JSON.parse(localStorage.getItem(LKEY)); }catch(e){ return null; } }
+async function setLock(pw, minutes){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  localStorage.setItem(LKEY, JSON.stringify({salt:b64(salt), hash:await hashPw(pw,salt), minutes}));
+}
+async function checkPw(pw){ const L = getLock(); return !!L && (await hashPw(pw, unb64(L.salt))) === L.hash; }
+
+function lockCard(){
+  const L = getLock();
+  const opts = [[0,"Every time I leave the app"],[5,"After 5 minutes away"],[30,"After 30 minutes away"],[240,"After 4 hours away"]];
+  const sel = '<label class="muted" for="autolock">Lock again</label><select class="field" id="autolock">'+
+    opts.map(([v,n])=>'<option value="'+v+'"'+((L?L.minutes:5)===v?' selected':'')+'>'+n+'</option>').join("")+'</select>';
+  if(!canLock) return '<div class="card"><b>App lock</b><p class="muted">Not available here. The lock needs the secure (https) version of the page.</p></div>';
+  if(!L) return '<div class="card"><b>App lock</b>'+
+    '<p class="muted">Ask for a password when the app opens. It protects this phone only; set it on each device you use.</p>'+
+    '<input class="field" type="password" id="newpw" placeholder="New password (4+ characters)" autocomplete="new-password">'+sel+
+    '<button class="btn block" style="margin-top:8px" data-act="setlock">Turn on lock</button></div>';
+  return '<div class="card"><b>App lock is on</b>'+sel+
+    '<input class="field" type="password" id="curpw" placeholder="Current password" autocomplete="current-password">'+
+    '<input class="field" type="password" id="newpw" placeholder="New password (to change it)" autocomplete="new-password">'+
+    '<div class="row" style="margin-top:6px"><button class="btn small" data-act="changelock">Change password</button>'+
+    '<button class="btn ghost small" data-act="removelock">Turn off lock</button></div>'+
+    '<p class="muted">Forgot it? The lock screen has an erase option. Restore your backup file afterwards.</p></div>';
+}
+
+let fails = 0, blockedUntil = 0, hiddenAt = 0;
+function showLock(){
+  stopTimer();
+  $("#sheet").classList.remove("open"); $("#app").innerHTML = ""; $("#panel").innerHTML = "";
+  const el = $("#lock");
+  el.innerHTML = '<div class="box"><h1 class="cond">Rungs</h1><p class="muted">Enter your password to continue.</p>'+
+    '<input class="field" type="password" id="lockpw" autocomplete="current-password" aria-label="Password">'+
+    '<div id="lockmsg" class="muted" style="min-height:22px;color:var(--rust)" role="alert"></div>'+
+    '<button class="btn block" data-act="unlock">Unlock</button>'+
+    '<button class="linkbtn" data-act="forgot">Forgot it? Erase everything</button></div>';
+  el.classList.add("show");
+  setTimeout(()=>{ const i = $("#lockpw"); if(i) i.focus(); }, 50);
+}
+async function tryUnlock(){
+  const msg = $("#lockmsg"), inp = $("#lockpw"), now = Date.now();
+  if(now < blockedUntil){ msg.textContent = "Too many tries. Wait "+Math.ceil((blockedUntil-now)/1000)+" seconds."; return; }
+  if(await checkPw(inp.value)){
+    fails = 0; $("#lock").classList.remove("show"); $("#lock").innerHTML = ""; render();
+  } else {
+    fails++; inp.value = "";
+    if(fails>=5){ blockedUntil = Date.now() + Math.min(300, 5*Math.pow(2,fails-5))*1000; msg.textContent = "Too many tries. Wait a bit and try again."; }
+    else msg.textContent = "Wrong password.";
+  }
+}
+document.addEventListener("visibilitychange", ()=>{
+  const L = getLock(); if(!L) return;
+  if(document.hidden) hiddenAt = Date.now();
+  else if(!$("#lock").classList.contains("show") && Date.now()-hiddenAt >= L.minutes*60000) showLock();
+});
+
 /* ---------- events ---------- */
 document.addEventListener("click", async e=>{
   const el = e.target.closest("[data-act]"); if(!el) return;
@@ -534,6 +611,28 @@ document.addEventListener("click", async e=>{
     try{ await navigator.clipboard.writeText(backupText()); toast("Backup copied. Paste it somewhere safe."); }
     catch(err){ toast("Copy blocked. Use Download backup instead."); }
   }
+  else if(act==="unlock"){ tryUnlock(); }
+  else if(act==="forgot"){
+    if(confirm("Erase ALL sessions and clips on this device and remove the lock? Restore from a backup file afterwards if you have one.")){
+      S.sessions.forEach(s=>clipDel(s.id)); S = blank(); save(); localStorage.removeItem(LKEY);
+      fails = 0; blockedUntil = 0; $("#lock").classList.remove("show"); $("#lock").innerHTML = ""; ui.tab = "train"; render(); toast("Erased. Lock removed.");
+    }
+  }
+  else if(act==="setlock"){
+    const pw = $("#newpw").value;
+    if(pw.length<4){ toast("Use at least 4 characters."); return; }
+    await setLock(pw, parseInt($("#autolock").value,10)); render(); toast("Lock is on.");
+  }
+  else if(act==="changelock"){
+    const pw = $("#newpw").value;
+    if(!(await checkPw($("#curpw").value))){ toast("Current password is wrong."); return; }
+    if(pw.length<4){ toast("New password needs at least 4 characters."); return; }
+    await setLock(pw, parseInt($("#autolock").value,10)); render(); toast("Password changed.");
+  }
+  else if(act==="removelock"){
+    if(!(await checkPw($("#curpw").value))){ toast("Enter your current password first."); return; }
+    localStorage.removeItem(LKEY); render(); toast("Lock is off.");
+  }
   else if(act==="reset"){
     if(confirm("Erase all sessions and clips on this device? This can't be undone.")){
       S.sessions.forEach(s=>clipDel(s.id)); S = blank(); save(); render(); toast("All data erased.");
@@ -542,6 +641,7 @@ document.addEventListener("click", async e=>{
 });
 document.addEventListener("change", e=>{
   if(e.target.id==="importFile" && e.target.files[0]) importFile(e.target.files[0]);
+  if(e.target.id==="autolock"){ const L = getLock(); if(L){ L.minutes = parseInt(e.target.value,10); localStorage.setItem(LKEY, JSON.stringify(L)); toast("Saved."); } }
   if(e.target.id==="needProof"){ S.settings.needProof = e.target.checked; save(); render(); }
 });
 document.addEventListener("input", e=>{
@@ -550,9 +650,10 @@ document.addEventListener("input", e=>{
     e.target.classList.toggle("hit", parseInt(e.target.value,10)>=l.t);
   }
 });
+ document.addEventListener("keydown", e=>{ if(e.key==="Enter" && e.target.id==="lockpw") tryUnlock(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && $("#sheet").classList.contains("open")) closeSheet(); });
 
-render();
+if(getLock()) showLock(); else render();
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{})); }
 </script>
 </body>
