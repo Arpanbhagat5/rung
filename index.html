@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rungs — calisthenics progression</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2B55E0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rungs">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --chalk:#EEF0EC; --card:#F9FAF7; --ink:#1B1F23; --mute:#5B6168;
+  --bar:#2B55E0; --bar-ink:#fff; --gold:#C98F0A; --gold-bg:#F6E7BD;
+  --rust:#B8442A; --rail:#B7BCB3; --line:#D9DCD5;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --chalk:#14171A; --card:#1E2226; --ink:#ECEFE9; --mute:#9BA3A9;
+    --bar:#7595FF; --bar-ink:#0E1220; --gold:#EBB43A; --gold-bg:#3A3118;
+    --rust:#F0805F; --rail:#3E454B; --line:#2C3238;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--chalk);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+.wrap{max-width:520px;margin:0 auto;padding:0 16px}
+h1,h2,h3,.cond{font-family:"Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,sans-serif;font-stretch:condensed;font-weight:800;letter-spacing:.01em;margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--bar);outline-offset:2px;border-radius:6px}
+
+/* header */
+.top{padding:18px 0 10px}
+.rankrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.rank{font-size:34px;line-height:1}
+.rank small{display:block;font:600 13px/1.3 system-ui,sans-serif;color:var(--mute);margin-bottom:4px;letter-spacing:0}
+.streak{text-align:right;font-size:13px;color:var(--mute)}
+.streak b{display:block;font:800 30px/1 "Arial Narrow","Roboto Condensed",Arial,sans-serif;font-stretch:condensed;color:var(--ink)}
+.xpbar{height:8px;background:var(--line);border-radius:4px;margin-top:12px;overflow:hidden}
+.xpbar i{display:block;height:100%;background:var(--bar);border-radius:4px;transition:width .4s}
+.xpnote{font-size:12px;color:var(--mute);margin-top:6px}
+
+/* track chips */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 16px 12px;margin:0 -16px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);font-weight:700;font-size:14px;background:var(--card)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--chalk);border-color:var(--ink)}
+.chip em{font-style:normal;font-weight:600;opacity:.65;margin-left:6px;font-size:12px}
+
+/* ladder */
+.ladder{position:relative;margin:6px 0 0;padding-left:34px}
+.ladder::before{content:"";position:absolute;left:11px;top:14px;bottom:14px;width:4px;background:var(--rail);border-radius:2px}
+.rung{position:relative;display:block;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 12px}
+.rung::before{content:"";position:absolute;left:-30px;top:50%;width:26px;height:6px;margin-top:-3px;background:var(--rail);border-radius:3px}
+.rung h3{font-size:19px;line-height:1.15}
+.rung .tgt{font-size:13px;color:var(--mute);margin-top:2px}
+.rung .pips{display:flex;gap:5px;margin-top:9px;align-items:center}
+.pip{width:22px;height:8px;border-radius:4px;background:var(--line)}
+.pip.on{background:var(--bar)}
+.rung .state{margin-left:auto;font-size:12px;font-weight:700;color:var(--mute)}
+.rung.current{border-color:var(--bar);border-width:2px;padding:11px 13px}
+.rung.current::before{background:var(--bar);height:10px;margin-top:-5px;width:30px;left:-34px}
+.rung.done{background:var(--gold-bg);border-color:transparent}
+.rung.done::before{background:var(--gold)}
+.rung.done .state{color:var(--gold)}
+.rung.locked{opacity:.6;border-style:dashed}
+.rung.locked h3{font-weight:700}
+
+/* generic */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.muted{color:var(--mute);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:10px;background:var(--bar);color:var(--bar-ink);font-weight:800}
+.btn.ghost{background:transparent;border:1.5px solid var(--ink);color:var(--ink)}
+.btn.block{width:100%}
+.btn.small{min-height:38px;padding:0 14px;font-size:14px}
+.btn.danger{background:transparent;border:1.5px solid var(--rust);color:var(--rust)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+h2{font-size:26px;margin:18px 0 10px}
+
+/* nav */
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav .in{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav button{padding:14px 0;font-weight:700;font-size:14px;color:var(--mute);position:relative}
+nav button[aria-current="page"]{color:var(--ink)}
+nav button[aria-current="page"]::after{content:"";position:absolute;left:30%;right:30%;top:0;height:4px;background:var(--bar);border-radius:0 0 4px 4px}
+
+/* sheet */
+#sheet{position:fixed;inset:0;z-index:10;display:none}
+#sheet.open{display:block}
+#sheet .scrim{position:absolute;inset:0;background:rgba(10,12,14,.55)}
+#sheet .panel{position:absolute;left:0;right:0;bottom:0;max-height:94%;overflow:auto;background:var(--chalk);border-radius:16px 16px 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){#sheet .panel{animation:none}.xpbar i{transition:none}}
+.sheethead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.sheethead h2{margin:0;font-size:28px}
+.close{font-size:26px;line-height:1;padding:6px 10px;color:var(--mute)}
+.setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px;margin:8px 0 4px}
+.setgrid label{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.setgrid input{width:100%;min-height:52px;font:800 22px "Arial Narrow",Arial,sans-serif;text-align:center;background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:10px}
+.setgrid input.hit{border-color:var(--bar)}
+.cue{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.cue input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--bar)}
+.cue span{flex:1}
+.timer{display:flex;align-items:center;gap:12px;margin:10px 0}
+.timer output{font:800 40px/1 "Arial Narrow",Arial,sans-serif;min-width:90px}
+textarea{width:100%;min-height:60px;background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+.pain{border-color:var(--rust)}
+video{width:100%;border-radius:10px;margin-top:8px;background:#000}
+.sess{padding:12px 0;border-bottom:1px solid var(--line)}
+.sess:last-child{border:0}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--line);margin-right:6px}
+.tag.ok{background:var(--bar);color:var(--bar-ink)}
+.tag.warn{background:var(--rust);color:#fff}
+.tag.gold{background:var(--gold-bg);color:var(--gold)}
+.badges{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.badge{border:1.5px solid var(--line);border-radius:10px;padding:12px;background:var(--card)}
+.badge b{display:block;font:800 18px/1.15 "Arial Narrow",Arial,sans-serif}
+.badge small{color:var(--mute);font-size:12px}
+.badge.off{opacity:.5;border-style:dashed}
+.badge.on{border-color:var(--gold);background:var(--gold-bg)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:488px;margin:0 auto;background:var(--ink);color:var(--chalk);padding:14px 16px;border-radius:10px;font-weight:700;z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.warnbar{background:var(--rust);color:#fff;padding:10px 16px;font-size:14px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="sheet" aria-modal="true" role="dialog"><div class="scrim" data-act="closeSheet"></div><div class="panel" id="panel"></div></div>
+<div id="toastbox" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* =========================================================
+   PROGRESSION DATA
+   kind: reps | hold   t = target per set   s = sets
+   req: other levels that must be mastered first (proof before advancing)
+   ========================================================= */
+const TRACKS = [
+ {id:"pull", name:"Pull", levels:[
+  {id:"p1", name:"Dead hang", kind:"hold", t:30, s:3, cues:["Shoulders packed down, not shrugged to your ears","Ribs down, no swinging"]},
+  {id:"p2", name:"Scapular pull-ups", kind:"reps", t:8, s:3, cues:["Arms stay fully straight","Shoulder blades pull down and back"]},
+  {id:"p3", name:"Slow negatives", kind:"reps", t:5, s:3, cues:["Start with chin over the bar","Lower for a full 3 seconds","Finish in a full dead hang"]},
+  {id:"p4", name:"Pull-ups", kind:"reps", t:5, s:3, cues:["Start from a dead hang","Chin clears the bar","No kipping"]},
+  {id:"p5", name:"Pull-ups, volume", kind:"reps", t:8, s:3, cues:["Full hang every rep","Chin clears the bar","No kipping"]},
+  {id:"p6", name:"Archer pull-ups", kind:"reps", t:3, s:3, cues:["Helper arm stays straight","Chin clears the bar on the working side","Same reps each side"]}
+ ]},
+ {id:"core", name:"Core", levels:[
+  {id:"c1", name:"Tucked hollow hold", kind:"hold", t:20, s:3, cues:["Lower back pressed into the ground","Knees tucked, ribs pulled down"]},
+  {id:"c2", name:"Hollow body hold", kind:"hold", t:30, s:3, cues:["Zero gap under your lower back","Legs straight, a few inches off the ground","Arms reaching overhead"]},
+  {id:"c3", name:"Hanging knee raises", kind:"reps", t:8, s:3, cues:["No swinging","Knees above hip height","Lower slowly"]},
+  {id:"c4", name:"Hanging straight-leg raises", kind:"reps", t:6, s:3, req:["c2"], cues:["Legs reach 90° or higher","Knees stay straight","No swinging"]},
+  {id:"c5", name:"Toes to bar", kind:"reps", t:5, s:3, cues:["Toes touch the bar","Controlled lowering","No kipping"]},
+  {id:"c6", name:"L-sit hold", kind:"hold", t:15, s:3, cues:["Arms locked, shoulders pushed down","Legs straight and level with the hips"]}
+ ]},
+ {id:"inv", name:"Inversion", levels:[
+  {id:"i1", name:"Tuck-to-inverted pulls", kind:"reps", t:5, s:3, req:["p2"], cues:["Knees tight to chest, then hips up until shins point to the sky","Lower for 3 seconds to a regular hang","Exhale as you pull, never hold your breath"]},
+  {id:"i2", name:"Inverted tuck hold, 6s", kind:"hold", t:6, s:4, cues:["Nasal breathing, 2 seconds in, 2 seconds out","Stopped before your face throbbed","Rested 60 seconds upright between sets"]},
+  {id:"i3", name:"Inverted tuck hold, 12s", kind:"hold", t:12, s:4, cues:["Nasal breathing the whole time","No face throbbing or blurred vision","Stood still 10 seconds after the last set"]},
+  {id:"i4", name:"Straight-body inverted hang", kind:"hold", t:10, s:3, cues:["Hips stacked over shoulders","Legs straight, toes pointed","Steady breathing"]},
+  {id:"i5", name:"Skin the cat", kind:"reps", t:3, s:3, cues:["Controlled in both directions","Arms stay long through the bottom","No dropping into the stretch"]}
+ ]},
+ {id:"fl", name:"Front lever", levels:[
+  {id:"f1", name:"Tuck front lever, 8s", kind:"hold", t:8, s:3, req:["c2","i1"], cues:["Arms completely straight","Back flat and parallel to the ground","Push the bar down with your lats"]},
+  {id:"f2", name:"Tuck front lever, 12s", kind:"hold", t:12, s:3, cues:["Arms completely straight","Hips level with shoulders","No piking at the hips"]},
+  {id:"f3", name:"Advanced tuck front lever", kind:"hold", t:8, s:3, cues:["Back stays flat","Knees pulled away from the chest, hips stay level","Arms completely straight"]},
+  {id:"f4", name:"One-leg front lever", kind:"hold", t:6, s:3, cues:["One leg extended, one tucked","Hips level with shoulders","Same time on each leg"]},
+  {id:"f5", name:"Straddle front lever", kind:"hold", t:6, s:3, cues:["Legs wide, body horizontal","Arms completely straight","Glutes and lats tight"]},
+  {id:"f6", name:"Full front lever", kind:"hold", t:5, s:3, cues:["Legs together and straight","Body in one horizontal line","Arms completely straight"]}
+ ]},
+ {id:"push", name:"Push", levels:[
+  {id:"u1", name:"Incline push-ups", kind:"reps", t:10, s:3, cues:["Body in one straight line","Chest touches the bench or bar","Elbows about 45° from the body"]},
+  {id:"u2", name:"Push-ups", kind:"reps", t:10, s:3, cues:["Chest to the ground","Body in one straight line","Full lockout at the top"]},
+  {id:"u3", name:"Diamond push-ups", kind:"reps", t:8, s:3, cues:["Hands under the chest, thumbs and fingers touching","Elbows brushing your sides","Full lockout"]},
+  {id:"u4", name:"Pike push-ups", kind:"reps", t:8, s:3, cues:["Hips high, head moves between the hands","Crown of the head lightly touches down","Full lockout"]},
+  {id:"u5", name:"Archer push-ups", kind:"reps", t:5, s:3, cues:["Support arm stays straight","Chest travels over the working hand","Same reps each side"]},
+  {id:"u6", name:"Pseudo-planche push-ups", kind:"reps", t:6, s:3, cues:["Hands by the hips, shoulders ahead of the hands","Hollow body, no sagging","Full lockout"]}
+ ]}
+];
+const ALL = TRACKS.flatMap(t => t.levels.map((l,i) => ({...l, track:t.id, idx:i})));
+const BY_ID = Object.fromEntries(ALL.map(l => [l.id,l]));
+const NEEDED_DAYS = 3;
+const XP = {log:10, clean:30, proof:10, mastery:100};
+const RANKS = [
+  [0,"Sidewalk"],[100,"Bar rookie"],[300,"Regular"],[700,"Gripper"],
+  [1300,"Inverter"],[2200,"Lever chaser"],[3500,"Iron"]
+];
+
+/* =========================================================
+   STORAGE  (localStorage for log, IndexedDB for proof clips)
+   ========================================================= */
+const KEY = "rungs.v1";
+let storageOk = true;
+let S = load();
+function blank(){ return {v:1, sessions:[], settings:{needProof:true}}; }
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){ const d = JSON.parse(raw); d.settings = Object.assign({needProof:true}, d.settings||{}); d.sessions = d.sessions||[]; return d; }
+  }catch(e){ storageOk = false; }
+  return blank();
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; }
+  catch(e){ storageOk = false; }
+}
+if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); }
+
+let dbp;
+function db(){
+  if(!dbp) dbp = new Promise((res,rej)=>{
+    const r = indexedDB.open("rungs-proof",1);
+    r.onupgradeneeded = () => r.result.createObjectStore("clips");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function clipPut(id,blob){ const d = await db(); return new Promise((res,rej)=>{ const t=d.transaction("clips","readwrite"); t.objectStore("clips").put(blob,id); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+async function clipGet(id){ const d = await db(); return new Promise((res,rej)=>{ const q=d.transaction("clips").objectStore("clips").get(id); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+async function clipDel(id){ try{ const d = await db(); d.transaction("clips","readwrite").objectStore("clips").delete(id); }catch(e){} }
+
+/* =========================================================
+   DERIVED STATE — everything is computed from the session log
+   ========================================================= */
+const pad = n => String(n).padStart(2,"0");
+function today(){ const d = new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+function dayNum(s){ const [y,m,d] = s.split("-").map(Number); return Math.floor(Date.UTC(y,m-1,d)/864e5); }
+
+function levelStats(id){
+  const clean = S.sessions.filter(s => s.level===id && s.clean).sort((a,b)=>a.ts-b.ts);
+  const days = new Set(); let proof = false, masteredAt = null;
+  for(const s of clean){
+    days.add(s.date); if(s.proof) proof = true;
+    if(masteredAt===null && days.size>=NEEDED_DAYS && (!S.settings.needProof || proof)) masteredAt = s.ts;
+  }
+  return {days:days.size, proof, mastered:masteredAt!==null, masteredAt,
+          needsProof: days.size>=NEEDED_DAYS && S.settings.needProof && !proof};
+}
+function isMastered(id){ return levelStats(id).mastered; }
+function unlocked(l){
+  if(l.idx>0 && !isMastered(TRACKS.find(t=>t.id===l.track).levels[l.idx-1].id)) return false;
+  return (l.req||[]).every(isMastered);
+}
+function blockedBy(l){
+  const out = [];
+  if(l.idx>0){ const p = TRACKS.find(t=>t.id===l.track).levels[l.idx-1]; if(!isMastered(p.id)) out.push(p.name); }
+  (l.req||[]).forEach(r => { if(!isMastered(r)) out.push(BY_ID[r].name); });
+  return out;
+}
+function currentLevel(track){ return track.levels.find(l => !isMastered(l.id)) || null; }
+
+function totals(){
+  let xp = 0;
+  S.sessions.forEach(s => xp += s.xp||0);
+  const masteredN = ALL.filter(l => isMastered(l.id)).length;
+  xp += masteredN * XP.mastery;
+  return {xp, masteredN};
+}
+function rankInfo(xp){
+  let i = 0; RANKS.forEach((r,k)=>{ if(xp>=r[0]) i=k; });
+  const next = RANKS[i+1];
+  return {i, name:RANKS[i][1], floor:RANKS[i][0], next: next?next[0]:null, nextName: next?next[1]:null};
+}
+function streaks(){
+  const days = [...new Set(S.sessions.map(s=>s.date))].map(dayNum).sort((a,b)=>a-b);
+  let best=0, run=0, prev=null;
+  days.forEach(d => { run = (prev!==null && d===prev+1) ? run+1 : 1; best = Math.max(best,run); prev=d; });
+  const t = dayNum(today());
+  let cur = 0;
+  if(days.length){
+    let last = days[days.length-1];
+    if(last===t || last===t-1){ cur=1; for(let k=days.length-2;k>=0;k--){ if(days[k]===days[k+1]-1) cur++; else break; } }
+  }
+  return {cur,best};
+}
+
+const BADGES = [
+  {id:"first", name:"First session", desc:"Log any session", ok:()=>S.sessions.length>=1},
+  {id:"clean", name:"Clean set", desc:"Hit every target with full form", ok:()=>S.sessions.some(s=>s.clean)},
+  {id:"cam", name:"On camera", desc:"Attach a proof clip", ok:()=>S.sessions.some(s=>s.proof)},
+  {id:"m1", name:"First rung", desc:"Master any level", ok:()=>totals().masteredN>=1},
+  {id:"m5", name:"Five rungs", desc:"Master five levels", ok:()=>totals().masteredN>=5},
+  {id:"m15", name:"Fifteen rungs", desc:"Master fifteen levels", ok:()=>totals().masteredN>=15},
+  {id:"s3", name:"Three in a row", desc:"Train three days in a row", ok:()=>streaks().best>=3},
+  {id:"s7", name:"Full week", desc:"Train seven days in a row", ok:()=>streaks().best>=7},
+  {id:"upside", name:"Upside down", desc:"Master the 6s inverted tuck hold", ok:()=>isMastered("i2")},
+  {id:"lever", name:"Lever", desc:"Master the tuck front lever", ok:()=>isMastered("f1")},
+  {id:"track", name:"Track cleared", desc:"Master every level in one track", ok:()=>TRACKS.some(t=>t.levels.every(l=>isMastered(l.id)))}
+];
+const badgeSnapshot = () => BADGES.filter(b=>b.ok()).map(b=>b.id);
+
+/* =========================================================
+   UI
+   ========================================================= */
+const ui = {tab:"train", track:null, timer:null};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtTarget = l => l.kind==="hold" ? l.s+" × "+l.t+"s hold" : l.s+" × "+l.t+" reps";
+function fmtDate(ts){ return new Date(ts).toLocaleDateString(undefined,{month:"short",day:"numeric"}); }
+
+function initTrack(){
+  if(ui.track) return;
+  const last = S.sessions[S.sessions.length-1];
+  ui.track = last ? BY_ID[last.level].track : "pull";
+}
+
+function render(){
+  initTrack();
+  const {xp,masteredN} = totals(), r = rankInfo(xp), st = streaks();
+  const pct = r.next ? Math.round((xp-r.floor)/(r.next-r.floor)*100) : 100;
+  let html = "";
+  if(!storageOk) html += '<div class="warnbar">Saving is blocked in this browser. Your progress will be lost when you close the tab.</div>';
+  html += '<div class="wrap"><header class="top"><div class="rankrow">'+
+    '<h1 class="rank cond"><small>Rank '+(r.i+1)+' of '+RANKS.length+'</small>'+esc(r.name)+'</h1>'+
+    '<div class="streak"><b>'+st.cur+'</b>day streak<br>best '+st.best+'</div></div>'+
+    '<div class="xpbar" role="progressbar" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+pct+'%"></i></div>'+
+    '<div class="xpnote">'+xp+' XP · '+masteredN+' of '+ALL.length+' levels mastered'+(r.next?' · '+(r.next-xp)+' XP to '+esc(r.nextName):'')+'</div></header>';
+  html += ({train:viewTrain, log:viewLog, badges:viewBadges, data:viewData}[ui.tab])();
+  html += '</div><nav><div class="in">'+
+    [["train","Train"],["log","Log"],["badges","Badges"],["data","Backup"]].map(([k,n]) =>
+      '<button data-act="tab" data-v="'+k+'"'+(ui.tab===k?' aria-current="page"':'')+'>'+n+'</button>').join("")+
+    '</div></nav>';
+  $("#app").innerHTML = html;
+}
+
+function viewTrain(){
+  let h = '<div class="chips" role="group" aria-label="Tracks">'+TRACKS.map(t=>{
+    const m = t.levels.filter(l=>isMastered(l.id)).length;
+    return '<button class="chip" aria-pressed="'+(ui.track===t.id)+'" data-act="track" data-v="'+t.id+'">'+t.name+'<em>'+m+'/'+t.levels.length+'</em></button>';
+  }).join("")+'</div>';
+  const track = TRACKS.find(t=>t.id===ui.track);
+  const cur = currentLevel(track);
+  h += '<div class="ladder">';
+  track.levels.forEach(l=>{
+    const s = levelStats(l.id), open = unlocked(l);
+    const cls = s.mastered ? "done" : (cur && cur.id===l.id && open ? "current" : (open ? "" : "locked"));
+    const pips = Array.from({length:NEEDED_DAYS},(_,i)=>'<span class="pip'+(i<s.days?' on':'')+'"></span>').join("");
+    let state = s.mastered ? "Mastered" : s.needsProof ? "Needs proof clip" : open ? (s.days+"/"+NEEDED_DAYS+" clean days") : "Locked";
+    h += '<button class="rung '+cls+'" data-act="open" data-v="'+l.id+'" aria-label="'+esc(l.name)+', '+state+'">'+
+      '<h3>'+esc(l.name)+'</h3><div class="tgt">'+fmtTarget(l)+'</div>'+
+      '<div class="pips">'+pips+'<span class="state">'+state+'</span></div></button>';
+  });
+  h += '</div>';
+  if(!cur) h += '<div class="card"><b>Track cleared.</b><div class="muted">Every level here is mastered. Pick another track.</div></div>';
+  return h;
+}
+
+function viewLog(){
+  const list = [...S.sessions].sort((a,b)=>b.ts-a.ts);
+  let h = '<h2>Log</h2>';
+  if(!list.length) return h + '<div class="card muted">No sessions yet. Open a level on the Train tab and log your first set.</div>';
+  h += '<div class="card">';
+  list.forEach(s=>{
+    const l = BY_ID[s.level]; if(!l) return;
+    h += '<div class="sess"><div><b>'+esc(l.name)+'</b> <span class="muted">'+fmtDate(s.ts)+'</span></div>'+
+      '<div style="margin:4px 0 6px">'+
+      (s.pain ? '<span class="tag warn">Pain, not counted</span>' : s.clean ? '<span class="tag ok">Clean</span>' : '<span class="tag">Practice</span>')+
+      (s.proof ? '<span class="tag gold">Clip</span>' : '')+
+      '<span class="muted">'+s.vals.join(" / ")+(l.kind==="hold"?" s":" reps")+' · +'+s.xp+' XP</span></div>'+
+      (s.note ? '<div class="muted">'+esc(s.note)+'</div>' : '')+
+      '<div class="row" style="margin-top:8px">'+
+      (s.proof ? '<button class="btn ghost small" data-act="clip" data-v="'+s.id+'">Watch clip</button>' : '')+
+      '<button class="btn ghost small" data-act="del" data-v="'+s.id+'">Delete</button></div>'+
+      '<div id="clip-'+s.id+'"></div></div>';
+  });
+  return h + '</div>';
+}
+
+function viewBadges(){
+  let h = '<h2>Badges</h2><div class="badges">';
+  BADGES.forEach(b=>{
+    const on = b.ok();
+    h += '<div class="badge '+(on?'on':'off')+'"><b>'+esc(b.name)+'</b><small>'+esc(b.desc)+'</small></div>';
+  });
+  return h + '</div>';
+}
+
+function viewData(){
+  return '<h2>Backup</h2>'+
+  '<div class="card"><b>Your data lives on this phone.</b>'+
+  '<p class="muted">Progress is saved in this browser on this device. Use it from the same home-screen icon or browser each time. Export a backup now and then, especially before clearing browser data, switching phones or reinstalling.</p>'+
+  '<p class="muted">Proof clips are stored on the device only and are not part of the backup file.</p>'+
+  '<div class="row"><button class="btn block" data-act="export">Download backup</button>'+
+  '<button class="btn ghost block" data-act="copy">Copy backup text</button>'+
+  '<label class="btn ghost block" style="cursor:pointer">Restore from file<input type="file" accept="application/json,.json" id="importFile" style="display:none"></label></div></div>'+
+  '<div class="card"><b>Rules</b>'+
+  '<label class="cue" style="border:0"><input type="checkbox" id="needProof"'+(S.settings.needProof?' checked':'')+'><span>Require a proof clip on at least one clean session before a level counts as mastered</span></label>'+
+  '<p class="muted">A level is mastered after '+NEEDED_DAYS+' clean sessions on different days. A clean session means every set hit the target, every form check ticked, and no pain.</p></div>'+
+  '<div class="card"><b>Install on your phone</b>'+
+  '<p class="muted">iPhone: open in Safari, tap Share, then Add to Home Screen. Android: open in Chrome, tap the menu, then Install app. After that, use the home-screen icon every time so your data stays in one place.</p></div>'+
+  '<div class="card"><b>Reset</b><p class="muted">Deletes every session on this device.</p><button class="btn danger" data-act="reset">Erase all data</button></div>';
+}
+
+/* ---------- level sheet ---------- */
+function openSheet(id){
+  const l = BY_ID[id], s = levelStats(id), open = unlocked(l);
+  let h = '<div class="sheethead"><div><h2>'+esc(l.name)+'</h2><div class="muted">Target: '+fmtTarget(l)+'</div></div>'+
+    '<button class="close" data-act="closeSheet" aria-label="Close">×</button></div>';
+  h += '<div class="pips" style="display:flex;gap:5px;margin:12px 0 4px">'+
+    Array.from({length:NEEDED_DAYS},(_,i)=>'<span class="pip'+(i<s.days?' on':'')+'" style="flex:1;height:10px"></span>').join("")+'</div>';
+  h += '<div class="muted">'+(s.mastered ? "Mastered. Next level is open." :
+        s.needsProof ? "Three clean days done. Film one clean set to finish this level." :
+        s.days+" of "+NEEDED_DAYS+" clean days done.")+'</div>';
+  if(!open){
+    h += '<div class="card" style="margin-top:14px"><b>Locked</b><div class="muted">Master first: '+blockedBy(l).map(esc).join(", ")+'.</div></div>';
+    $("#panel").innerHTML = h; $("#sheet").classList.add("open"); return;
+  }
+  h += '<h3 style="margin:18px 0 6px;font-size:20px">Log a session</h3>';
+  if(l.kind==="hold"){
+    h += '<div class="timer"><output id="tout" aria-live="off">0.0</output><button class="btn small" id="tbtn" data-act="timer">Start</button>'+
+         '<span class="muted">Stop fills the next empty set.</span></div>';
+  }
+  h += '<div class="setgrid">'+Array.from({length:l.s},(_,i)=>
+       '<div><label for="set'+i+'">Set '+(i+1)+(l.kind==="hold"?" (s)":" (reps)")+'</label><input id="set'+i+'" inputmode="numeric" type="number" min="0" max="999" placeholder="0"></div>').join("")+'</div>';
+  h += '<h3 style="margin:16px 0 0;font-size:18px">Form check</h3>'+
+       l.cues.map((c,i)=>'<label class="cue"><input type="checkbox" class="cuebox" data-i="'+i+'"><span>'+esc(c)+'</span></label>').join("");
+  h += '<label class="cue pain"><input type="checkbox" id="pain"><span>Knee, joint or sharp pain during this. Stop here and rest; this session will not count.</span></label>';
+  h += '<div style="margin:14px 0 6px"><b>Proof clip</b> <span class="muted">(optional, film one set)</span></div>'+
+       '<input type="file" id="clip" accept="video/*" capture="environment">'+
+       '<div class="muted" style="margin-top:4px">Short clips keep your phone storage happy.</div>';
+  h += '<div style="margin:14px 0 6px"><b>Note</b></div><textarea id="note" placeholder="How did it feel?"></textarea>';
+  h += '<div style="margin-top:16px"><button class="btn block" data-act="save" data-v="'+l.id+'">Save session</button></div>';
+  $("#panel").innerHTML = h; $("#sheet").classList.add("open");
+  $("#panel").scrollTop = 0;
+}
+function closeSheet(){ stopTimer(); $("#sheet").classList.remove("open"); render(); }
+
+/* timer for holds */
+let t0 = 0, tick = null;
+function stopTimer(){ if(tick){ clearInterval(tick); tick=null; } }
+function toggleTimer(){
+  const btn = $("#tbtn"), out = $("#tout");
+  if(tick){
+    const secs = Math.floor((performance.now()-t0)/1000);
+    stopTimer(); btn.textContent = "Start";
+    const inputs = [...document.querySelectorAll(".setgrid input")];
+    const slot = inputs.find(i=>i.value===""); if(slot){ slot.value = secs; }
+  } else {
+    t0 = performance.now(); btn.textContent = "Stop"; out.textContent = "0.0";
+    tick = setInterval(()=>{ out.textContent = ((performance.now()-t0)/1000).toFixed(1); }, 100);
+  }
+}
+
+async function saveSession(id){
+  const l = BY_ID[id];
+  const vals = Array.from({length:l.s},(_,i)=>{ const v = parseInt($("#set"+i).value,10); return isNaN(v)?0:v; });
+  if(vals.every(v=>v===0)){ toast("Enter at least one set first."); return; }
+  const cues = [...document.querySelectorAll(".cuebox")];
+  const formOk = cues.every(c=>c.checked);
+  const pain = $("#pain").checked;
+  const hitAll = vals.every(v=>v>=l.t);
+  const clean = hitAll && formOk && !pain;
+  const file = $("#clip").files[0];
+  const id2 = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  let proof = false;
+  if(file && !pain){
+    try{ await clipPut(id2,file); proof = true; }
+    catch(e){ toast("Couldn't store the clip. Session saved without it."); }
+  }
+  const beforeM = ALL.filter(x=>isMastered(x.id)).map(x=>x.id);
+  const beforeB = badgeSnapshot(), beforeRank = rankInfo(totals().xp).i;
+  const xp = pain ? 0 : XP.log + (clean?XP.clean:0) + (proof?XP.proof:0);
+  S.sessions.push({id:id2, ts:Date.now(), date:today(), level:id, vals, clean, proof, pain, note:$("#note").value.trim(), xp});
+  save();
+  const afterM = ALL.filter(x=>isMastered(x.id)).map(x=>x.id);
+  const newM = afterM.filter(x=>!beforeM.includes(x));
+  const newB = BADGES.filter(b=>b.ok() && !beforeB.includes(b.id));
+  const rk = rankInfo(totals().xp);
+  let msg;
+  if(pain) msg = "Logged. Rest up. Pain sessions don't count toward progress.";
+  else if(newM.length) msg = "Mastered: "+BY_ID[newM[0]].name+"! +"+XP.mastery+" XP";
+  else if(clean){ const s = levelStats(id); msg = "Clean session. "+(s.needsProof?"Film one clean set to finish.":s.days+" of "+NEEDED_DAYS+" clean days.")+" +"+xp+" XP"; }
+  else msg = "Logged +"+xp+" XP. "+(!hitAll?"Hit every set target to make it count.":"Tick every form check to make it count.");
+  if(rk.i>beforeRank) msg += " Rank up: "+rk.name+".";
+  if(newB.length) msg += " Badge: "+newB[0].name+".";
+  closeSheet(); toast(msg, 4500);
+}
+
+/* ---------- toast ---------- */
+let toastTimer;
+function toast(m,ms=2600){
+  const box = $("#toastbox"); box.innerHTML = '<div class="toast">'+esc(m)+'</div>';
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ box.innerHTML=""; }, ms);
+}
+
+/* ---------- backup ---------- */
+function backupText(){ return JSON.stringify({app:"rungs", exported:new Date().toISOString(), data:S}, null, 1); }
+function download(){
+  const blob = new Blob([backupText()],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "rungs-backup-"+today()+".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+async function importFile(file){
+  try{
+    const d = JSON.parse(await file.text());
+    const data = d.data || d;
+    if(!Array.isArray(data.sessions)) throw new Error("bad");
+    if(S.sessions.length && !confirm("Replace the "+S.sessions.length+" sessions on this device with the backup?")) return;
+    S = Object.assign(blank(), data); S.settings = Object.assign({needProof:true}, data.settings||{});
+    save(); render(); toast("Backup restored.");
+  }catch(e){ toast("That file isn't a Rungs backup."); }
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", async e=>{
+  const el = e.target.closest("[data-act]"); if(!el) return;
+  const act = el.dataset.act, v = el.dataset.v;
+  if(act==="tab"){ ui.tab=v; render(); window.scrollTo(0,0); }
+  else if(act==="track"){ ui.track=v; render(); }
+  else if(act==="open"){ openSheet(v); }
+  else if(act==="closeSheet"){ closeSheet(); }
+  else if(act==="timer"){ toggleTimer(); }
+  else if(act==="save"){ saveSession(v); }
+  else if(act==="del"){
+    if(confirm("Delete this session? Progress is recalculated.")){ clipDel(v); S.sessions = S.sessions.filter(s=>s.id!==v); save(); render(); }
+  }
+  else if(act==="clip"){
+    const box = document.getElementById("clip-"+v);
+    if(box.innerHTML){ box.innerHTML=""; return; }
+    try{
+      const blob = await clipGet(v);
+      if(!blob){ box.innerHTML='<div class="muted">Clip not found on this device.</div>'; return; }
+      box.innerHTML = '<video controls playsinline src="'+URL.createObjectURL(blob)+'"></video>';
+    }catch(err){ box.innerHTML='<div class="muted">Couldn\'t open the clip.</div>'; }
+  }
+  else if(act==="export"){ download(); }
+  else if(act==="copy"){
+    try{ await navigator.clipboard.writeText(backupText()); toast("Backup copied. Paste it somewhere safe."); }
+    catch(err){ toast("Copy blocked. Use Download backup instead."); }
+  }
+  else if(act==="reset"){
+    if(confirm("Erase all sessions and clips on this device? This can't be undone.")){
+      S.sessions.forEach(s=>clipDel(s.id)); S = blank(); save(); render(); toast("All data erased.");
+    }
+  }
+});
+document.addEventListener("change", e=>{
+  if(e.target.id==="importFile" && e.target.files[0]) importFile(e.target.files[0]);
+  if(e.target.id==="needProof"){ S.settings.needProof = e.target.checked; save(); render(); }
+});
+document.addEventListener("input", e=>{
+  if(e.target.matches(".setgrid input")){
+    const l = BY_ID[document.querySelector("[data-act=save]").dataset.v];
+    e.target.classList.toggle("hit", parseInt(e.target.value,10)>=l.t);
+  }
+});
+document.addEventListener("keydown", e=>{ if(e.key==="Escape" && $("#sheet").classList.contains("open")) closeSheet(); });
+
+render();
+if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{})); }
+</script>
+</body>
+</html>
