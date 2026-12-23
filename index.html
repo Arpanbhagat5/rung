@@ -47,11 +47,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 .xpnote{font-size:12px;color:var(--mute);margin-top:6px}
 
 /* track chips */
-.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 16px 12px;margin:0 -16px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chip{flex:none;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);font-weight:700;font-size:14px;background:var(--card)}
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:6px 0 12px;margin:0}
+.chip{padding:8px 6px;border-radius:10px;border:1.5px solid var(--line);font-weight:700;font-size:13px;background:var(--card);text-align:center;white-space:nowrap}
 .chip[aria-pressed="true"]{background:var(--ink);color:var(--chalk);border-color:var(--ink)}
-.chip em{font-style:normal;font-weight:600;opacity:.65;margin-left:6px;font-size:12px}
+.chip em{display:block;font-style:normal;font-weight:600;opacity:.7;margin-top:1px;font-size:11px}
 
 /* ladder */
 .ladder{position:relative;margin:6px 0 0;padding-left:34px}
@@ -132,7 +131,16 @@ select.field{appearance:auto}
 #lock .box{width:100%;max-width:360px}
 #lock h1{font-size:44px;margin-bottom:4px}
 .linkbtn{color:var(--mute);text-decoration:underline;font-size:14px;margin-top:18px}
-.pbtn{display:block;width:100%;min-height:56px;margin:2px 0 4px;border-radius:10px;background:var(--ink);color:var(--chalk);font:800 21px "Arial Narrow","Roboto Condensed",Arial,sans-serif;font-stretch:condensed;letter-spacing:.02em}
+.actrow{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px}
+.pbtn{min-height:56px;border-radius:10px;background:var(--ink);color:var(--chalk);font:800 21px "Arial Narrow","Roboto Condensed",Arial,sans-serif;font-stretch:condensed;letter-spacing:.02em}
+.barbtn{min-height:56px;padding:0 16px;border-radius:10px;background:var(--card);border:1.5px solid var(--line);font-weight:800;font-size:15px}
+.qrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.qrow:first-of-type{border-top:0}
+.qn{font-weight:700}
+.lnk{text-decoration:underline;color:var(--mute);font-size:13px;padding:0}
+.toast{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.toast button{font-weight:800;text-decoration:underline;color:inherit;padding:6px 4px;flex:none}
+a.btn{text-decoration:none}
 .today{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:12px;color:var(--mute)}
 .dash{width:14px;height:5px;border-radius:3px;background:var(--line)}
 .dash.on{background:var(--ink)}
@@ -204,6 +212,12 @@ const TRACKS = [
 ];
 const ALL = TRACKS.flatMap(t => t.levels.map((l,i) => ({...l, track:t.id, idx:i})));
 const BY_ID = Object.fromEntries(ALL.map(l => [l.id,l]));
+/* What each level needs: "hang" = a full-height bar, "low" = a low bar or bench, otherwise nothing. */
+const NEEDS = {};
+"p1 p2 p3 p4 p5 p6 i1 i2 i3 i4 i5 f1 f2 f3 f4 f5 f6 c3 c4 c5".split(" ").forEach(id => NEEDS[id]="hang");
+"u1 c6".split(" ").forEach(id => NEEDS[id]="low");
+const needsOf = l => NEEDS[l.id] || "none";
+const SHORT = {pull:"Pull", core:"Core", inv:"Inversion", fl:"Fr. Lever", push:"Push", arm:"🛡️ Armor"};
 const NEEDED_DAYS = 3;
 const XP = {log:5, set:10, proof:10, mastery:100};
 const RANKS = [
@@ -217,11 +231,11 @@ const RANKS = [
 const KEY = "rungs.v1";
 let storageOk = true;
 let S = load();
-function blank(){ return {v:1, sessions:[], settings:{needProof:true}}; }
+function blank(){ return {v:1, sessions:[], spots:[], settings:{needProof:true}}; }
 function load(){
   try{
     const raw = localStorage.getItem(KEY);
-    if(raw){ const d = JSON.parse(raw); d.settings = Object.assign({needProof:true}, d.settings||{}); d.sessions = d.sessions||[]; return d; }
+    if(raw){ const d = JSON.parse(raw); d.settings = Object.assign({needProof:true}, d.settings||{}); d.sessions = d.sessions||[]; d.spots = Array.isArray(d.spots) ? d.spots : []; return d; }
   }catch(e){ storageOk = false; }
   return blank();
 }
@@ -365,9 +379,18 @@ function render(){
 }
 
 function viewTrain(){
-  let h = reminder()+'<button class="pbtn" data-act="parkbreak">🎲 4-Min Park Break</button><div class="chips" role="group" aria-label="Tracks">'+TRACKS.map(t=>{
+  let h = reminder()+'<div class="actrow"><button class="pbtn" data-act="parkbreak">🎲 4-Min Park Break</button>'+
+    '<button class="barbtn" data-act="barspotter">📍 Bars'+(S.spots.length?' ('+S.spots.length+')':'')+'</button></div>'+
+    '<div class="chips" role="group" aria-label="Tracks">'+TRACKS.map(t=>{
     const m = t.levels.filter(l=>isMastered(l.id)).length;
-    return '<button class="chip" aria-pressed="'+(ui.track===t.id)+'" data-act="track" data-v="'+t.id+'">'+t.name+'<em>'+m+'/'+t.levels.length+'</em></button>';
+    return '<button class="chip" aria-pressed="'+(ui.track===t.id)+'" data-act="track" data-v="'+t.id+'">'+SHORT[t.id]+'<em>'+m+'/'+t.levels.length+'</em></button>';
+  }).join("")+'</div>';
+  const active = ALL.filter(l=>{ const s = levelStats(l.id); return s.today>0 && s.today<l.s && !s.mastered; });
+  if(active.length) h += '<div class="card"><b>In Progress Today</b>'+active.map(l=>{
+    const s = levelStats(l.id);
+    return '<div class="qrow"><div><div class="qn">'+esc(l.name)+'</div><div class="muted" style="font-size:13px">'+s.today+' of '+l.s+' sets today · '+
+      '<button class="lnk" data-act="open" data-v="'+l.id+'">pain or details</button></div></div>'+
+      '<button class="btn small" data-act="quickset" data-v="'+l.id+'">+1 Set</button></div>';
   }).join("")+'</div>';
   const track = TRACKS.find(t=>t.id===ui.track);
   const cur = currentLevel(track);
@@ -422,9 +445,11 @@ function viewData(){
   '<div class="card"><b>Your data lives on this phone.</b>'+
   '<p class="muted">Progress is saved in this browser on this device. Use it from the same home-screen icon or browser each time. Export a backup now and then, especially before clearing browser data, switching phones or reinstalling.</p>'+
   '<p class="muted">Proof clips are stored on the device only and are not part of the backup file.</p>'+
-  '<div class="row"><button class="btn block" data-act="export">Download backup</button>'+
+  '<p class="muted"><b>Save backup to…</b> lets you choose where the file goes: on a phone that is the share sheet (Save to Files, Drive, email, Messages), on a computer a normal save dialog. Browsers don\'t let an app write silently into a folder, so the weekly GitHub backup is the hands-off option.</p>'+
+  '<div class="row"><button class="btn block" data-act="saveto">Save backup to…</button>'+
+  '<button class="btn ghost block" data-act="export">Plain download</button>'+
   '<button class="btn ghost block" data-act="copy">Copy backup text</button>'+
-  '<label class="btn ghost block" style="cursor:pointer">Restore from file<input type="file" accept="application/json,.json" id="importFile" style="display:none"></label></div></div>'+
+  '<label class="btn ghost block" style="cursor:pointer">Restore from file<input type="file" accept="application/json,text/plain,.json,.txt" id="importFile" style="display:none"></label></div></div>'+
   '<div class="card"><b>Rules</b>'+
   '<label class="cue" style="border:0"><input type="checkbox" id="needProof"'+(S.settings.needProof?' checked':'')+'><span>Require a proof clip on one of the clean days before a level counts as mastered</span></label>'+
   '<p class="muted">A level is mastered after '+NEEDED_DAYS+' clean days. A set counts when it hits the target with every form check ticked and no pain. A day is clean once its sets add up to a full session, in one go or spread across the day.</p></div>'+
@@ -466,7 +491,7 @@ function openSheet(id){
   $("#panel").innerHTML = h; $("#sheet").classList.add("open");
   $("#panel").scrollTop = 0;
 }
-function closeSheet(){ stopTimer(); $("#sheet").classList.remove("open"); render(); }
+function closeSheet(){ stopTimer(); ui.scan = null; $("#sheet").classList.remove("open"); render(); }
 
 /* timer for holds */
 let t0 = 0, tick = null;
@@ -528,28 +553,29 @@ async function saveSession(id){
 }
 
 /* ---------- 4-minute park break ---------- */
-function pickBreak(){
-  const open = ALL.filter(unlocked);
+function pickBreak(allow){
+  const open = ALL.filter(l=>unlocked(l) && (!allow || allow(l)));
   const pool = arr => { const live = arr.filter(l=>!isMastered(l.id)); return live.length ? live : arr; };
   const rnd = arr => arr[Math.floor(Math.random()*arr.length)];
   const a = rnd(pool(open.filter(l=>l.track!=="arm")));
   const jp = pool(open.filter(l=>l.track==="arm" || l.track==="core")).filter(l=>l.id!==a.id);
   return [a, rnd(jp.length ? jp : open.filter(l=>l.id!==a.id))];
 }
-function openBreak(){
-  ui.pb = pickBreak();
+function openBreak(spot){
+  ui.pbSpot = spot || null;
+  ui.pb = pickBreak(spot && spot.height==='low' ? (l=>needsOf(l)!=='hang') : null);
   const row = (l,i) => '<div class="card" style="margin:12px 0 0"><span class="tag">'+esc(TRACKS.find(t=>t.id===l.track).name)+'</span>'+
     '<b style="font-size:19px">'+esc(l.name)+'</b><div class="muted">1 set · '+(l.kind==="hold"?l.t+" second hold":l.t+" reps")+'</div>'+
     '<div class="muted" style="margin-top:4px;font-size:13px">'+l.cues.map(esc).join(" · ")+'</div>'+
     '<label class="muted" for="pb'+i+'" style="display:block;margin-top:8px">What you did ('+(l.kind==="hold"?"seconds":"reps")+')</label>'+
     '<input class="field pbin" id="pb'+i+'" type="number" inputmode="numeric" min="0" max="999" value="'+l.t+'"></div>';
-  $("#panel").innerHTML = '<div class="sheethead"><div><h2>4-Min Park Break</h2><div class="muted">Two quick sets, then back to the office.</div></div>'+
+  $("#panel").innerHTML = '<div class="sheethead"><div><h2>4-Min Park Break</h2><div class="muted">'+(spot ? 'At '+esc(spot.name)+' ('+(spot.height==='low'?'low bar':'full hang')+'). ' : '')+'Two quick sets, then back to the office.</div></div>'+
     '<button class="close" data-act="closeSheet" aria-label="Close">×</button></div>'+
     row(ui.pb[0],0)+row(ui.pb[1],1)+
     '<label class="cue"><input type="checkbox" id="pbform" checked><span>Form was clean on both</span></label>'+
     '<label class="cue pain"><input type="checkbox" id="pbpain"><span>Knee, joint or sharp pain. Stop and rest; these won\'t count.</span></label>'+
     '<div class="row" style="margin-top:16px"><button class="btn block" data-act="logbreak">Log my sets (+15 XP each)</button>'+
-    '<button class="btn ghost block" data-act="parkbreak">🎲 Shuffle</button></div>';
+    '<button class="btn ghost block" data-act="shuffle">🎲 Shuffle</button></div>';
   $("#sheet").classList.add("open"); $("#panel").scrollTop = 0;
 }
 async function logBreak(){
@@ -566,13 +592,96 @@ async function logBreak(){
   const msg = pain ? "Logged. Rest up. Pain doesn't count."
     : a.newM.length ? "Mastered: "+BY_ID[a.newM[0]].name+"! +"+XP.mastery+" XP"
     : good+" of "+n+" sets counted. +"+xp+" XP";
-  ui.pb = null; closeSheet(); toast(msg+extras(a), 4500);
+  ui.pb = null; ui.pbSpot = null; closeSheet(); toast(msg+extras(a), 4500);
+}
+
+/* ---------- bar spotter ---------- */
+const mapsLink = (lat,lng) => "https://www.google.com/maps/dir/?api=1&destination="+Number(lat)+","+Number(lng)+"&travelmode=walking";
+function distM(a,b){
+  const R = 6371000, r = x=>x*Math.PI/180, dLa = r(b.lat-a.lat), dLo = r(b.lng-a.lng);
+  const q = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(q));
+}
+const fmtDist = m => m<1000 ? (Math.round(m/10)*10)+" m" : (m/1000).toFixed(1)+" km";
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function getPos(){
+  return new Promise((res,rej)=>{
+    if(!navigator.geolocation) return rej(new Error("This browser can't share your location."));
+    navigator.geolocation.getCurrentPosition(
+      p => { ui.pos = {lat:p.coords.latitude, lng:p.coords.longitude}; res(ui.pos); },
+      e => rej(new Error(e.code===1 ? "Location is blocked. Allow it for this site in your browser settings." : "Couldn't get your location. Try again outside.")),
+      {enableHighAccuracy:true, timeout:15000, maximumAge:30000});
+  });
+}
+function nearSaved(p, m=25){ return S.spots.find(sp => distM(p,sp) < m); }
+function spotRow(sp){
+  const d = ui.pos ? ' · '+fmtDist(distM(ui.pos,sp)) : '';
+  return '<div class="sess"><div><b>'+esc(sp.name)+'</b> <button class="tag" style="border:0;cursor:pointer" data-act="toggleh" data-v="'+sp.id+'" aria-label="Change bar type for '+esc(sp.name)+'">'+(sp.height==="low"?"Low bar":"Can hang")+'</button><span class="muted">'+d+'</span></div>'+
+    '<div class="row" style="margin-top:8px"><a class="btn ghost small" href="'+mapsLink(sp.lat,sp.lng)+'" target="_blank" rel="noopener">Walk</a>'+
+    '<button class="btn small" data-act="trainhere" data-v="'+sp.id+'">Train Here</button>'+
+    '<button class="btn danger small" data-act="delspot" data-v="'+sp.id+'" aria-label="Delete '+esc(sp.name)+'">×</button></div></div>';
+}
+function openBarSpotter(){
+  const keep = $("#panel").scrollTop, list = [...S.spots];
+  if(ui.pos) list.sort((a,b)=>distM(ui.pos,a)-distM(ui.pos,b));
+  if(!ui.spotH) ui.spotH = "hang";
+  $("#panel").innerHTML = '<div class="sheethead"><div><h2>Bars</h2><div class="muted">Saved bars work offline.</div></div>'+
+    '<button class="close" data-act="closeSheet" aria-label="Close">×</button></div>'+
+    '<h3 style="margin:16px 0 6px;font-size:20px">My bars</h3>'+
+    (list.length ? '<div class="card" style="padding:2px 14px">'+list.map(spotRow).join("")+'</div><button class="btn ghost small" data-act="locate">Update distances</button>'
+                 : '<div class="muted">No saved bars yet. Pin one below, or scan.</div>')+
+    '<div class="card" style="margin-top:14px"><b>Pin this bar</b>'+
+    '<input class="field" id="spname" placeholder="Name, e.g. Park near the office" maxlength="40" autocomplete="off">'+
+    '<div class="row" role="group" aria-label="Bar type" style="flex-wrap:nowrap">'+
+    '<button class="chip" style="flex:1" data-act="sph" data-v="hang" aria-pressed="'+(ui.spotH==="hang")+'">Can hang<em>full-height bar</em></button>'+
+    '<button class="chip" style="flex:1" data-act="sph" data-v="low" aria-pressed="'+(ui.spotH==="low")+'">Low bar<em>push, core, legs</em></button></div>'+
+    '<p class="muted" style="font-size:12px;margin:8px 0">Don\'t pin from home or other private places. Pins are saved in your backups.</p>'+
+    '<button class="btn block" data-act="pin">📍 Pin current GPS</button></div>'+
+    '<div class="card"><b>Scan nearby</b>'+
+    '<p class="muted" style="font-size:12px;margin:6px 0 8px">Don\'t scan from home or other private places. A scan sends your location to a public map server (overpass-api.de).</p>'+
+    '<button class="btn ghost block" data-act="scan">🔍 Scan 1.5km radius</button><div id="scanres"></div></div>';
+  $("#sheet").classList.add("open"); $("#panel").scrollTop = keep; renderScan();
+}
+function renderScan(){
+  const box = $("#scanres"); if(!box || !ui.scan) return;
+  if(!ui.scan.length){ box.innerHTML = '<p class="muted">Nothing mapped within 1.5 km. Map coverage is patchy, so pin the bars you find yourself.</p>'; return; }
+  box.innerHTML = '<div style="margin-top:6px">'+ui.scan.map((s,i)=>{
+    const saved = nearSaved(s);
+    return '<div class="sess"><div><b>'+esc(s.name)+'</b> <span class="tag">'+esc(s.kind)+'</span><span class="muted"> · '+fmtDist(s.dist)+'</span></div>'+
+      '<div class="row" style="margin-top:8px"><a class="btn ghost small" href="'+mapsLink(s.lat,s.lng)+'" target="_blank" rel="noopener">Walk</a>'+
+      (saved ? '<span class="muted" style="align-self:center">Saved</span>' : '<button class="btn small" data-act="savescan" data-v="'+i+'">+ Save</button>')+'</div></div>';
+  }).join("")+'</div>';
+}
+async function scanBars(){
+  const box = $("#scanres"); box.innerHTML = '<p class="muted">Finding you…</p>';
+  let p; try{ p = await getPos(); }catch(err){ box.innerHTML = '<p class="muted">'+esc(err.message)+'</p>'; return; }
+  box.innerHTML = '<p class="muted">Scanning…</p>';
+  const a = "(around:1500,"+p.lat+","+p.lng+")";
+  const q = '[out:json][timeout:25];(nwr["leisure"="fitness_station"]'+a+';nwr["fitness_station"="horizontal_bar"]'+a+';nwr["playground"="horizontal_bar"]'+a+';nwr["sport"="calisthenics"]'+a+';);out center 40;';
+  const ctl = new AbortController(), to = setTimeout(()=>ctl.abort(), 30000);
+  try{
+    const r = await fetch("https://overpass-api.de/api/interpreter", {method:"POST", body:"data="+encodeURIComponent(q), headers:{"Content-Type":"application/x-www-form-urlencoded"}, signal:ctl.signal});
+    if(!r.ok) throw new Error("busy");
+    const d = await r.json(), seen = new Set(), out = [];
+    (d.elements||[]).forEach(el=>{
+      const lat = el.lat!==undefined ? el.lat : el.center && el.center.lat, lng = el.lon!==undefined ? el.lon : el.center && el.center.lon;
+      if(lat==null || lng==null) return;
+      const key = lat.toFixed(4)+","+lng.toFixed(4); if(seen.has(key)) return; seen.add(key);
+      const t = el.tags||{}, isBar = t.fitness_station==="horizontal_bar" || t.playground==="horizontal_bar";
+      const kind = t.fitness_station==="horizontal_bar" ? "Horizontal bar" : t.playground==="horizontal_bar" ? "Playground bar" : t.sport==="calisthenics" ? "Calisthenics spot" : "Outdoor fitness station";
+      out.push({name:t.name||kind, kind, lat:+lat.toFixed(5), lng:+lng.toFixed(5), height:isBar?"hang":"low", dist:distM(p,{lat,lng})});
+    });
+    out.sort((x,y)=>x.dist-y.dist); ui.scan = out.slice(0,15); renderScan();
+  }catch(e){
+    box.innerHTML = '<p class="muted">Offline or map server busy — your saved bars still work offline.</p>';
+  }finally{ clearTimeout(to); }
 }
 
 /* ---------- toast ---------- */
 let toastTimer;
-function toast(m,ms=2600){
-  const box = $("#toastbox"); box.innerHTML = '<div class="toast">'+esc(m)+'</div>';
+function toast(m,ms=2600,undo=null){
+  const box = $("#toastbox");
+  box.innerHTML = '<div class="toast"><span>'+esc(m)+'</span>'+(undo?'<button data-act="undo" data-v="'+undo+'">Undo</button>':'')+'</div>';
   clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ box.innerHTML=""; }, ms);
 }
 
@@ -590,9 +699,30 @@ function applyBackup(text){
     const data = d.data || d;
     if(!Array.isArray(data.sessions)) throw new Error("bad");
     if(S.sessions.length && !confirm("Replace the "+S.sessions.length+" sessions on this device with the backup?")) return false;
-    S = Object.assign(blank(), data); S.settings = Object.assign({needProof:true}, data.settings||{});
+    S = Object.assign(blank(), data); S.settings = Object.assign({needProof:true}, data.settings||{}); S.spots = Array.isArray(data.spots) ? data.spots : [];
     save(); render(); toast("Backup restored."); return true;
   }catch(e){ toast("That isn't a Rungs backup."); return false; }
+}
+async function saveBackupTo(){
+  const name = "rungs-backup-"+today()+".json", text = backupText();
+  const done = msg => { localStorage.setItem("rungs.lastdl", String(Date.now())); toast(msg, 3500); };
+  try{
+    if(window.showSaveFilePicker){
+      const fh = await window.showSaveFilePicker({suggestedName:name, types:[{description:"Rungs backup", accept:{"application/json":[".json"]}}]});
+      const wr = await fh.createWritable(); await wr.write(text); await wr.close();
+      return done("Backup saved where you chose.");
+    }
+    if(navigator.share && navigator.canShare){
+      const tries = [new File([text], name, {type:"application/json"}), new File([text], name.replace(/\.json$/,".txt"), {type:"text/plain"})];
+      for(const f of tries){
+        if(navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:"Rungs backup"}); return done("Backup sent. Check it landed where you wanted."); }
+      }
+    }
+    download(); toast("This browser can't pick a location, so it downloaded instead.", 4500);
+  }catch(e){
+    if(e && e.name==="AbortError") return;
+    toast("Couldn't save there. Downloading instead.", 4000); download();
+  }
 }
 async function importFile(file){ applyBackup(await file.text()); }
 
@@ -755,12 +885,56 @@ document.addEventListener("click", async e=>{
       box.innerHTML = '<video controls playsinline src="'+URL.createObjectURL(blob)+'"></video>';
     }catch(err){ box.innerHTML='<div class="muted">Couldn\'t open the clip.</div>'; }
   }
+  else if(act==="saveto"){ saveBackupTo(); }
   else if(act==="export"){ download(); }
   else if(act==="copy"){
     try{ await navigator.clipboard.writeText(backupText()); toast("Backup copied. Paste it somewhere safe."); }
-    catch(err){ toast("Copy blocked. Use Download backup instead."); }
+    catch(err){ toast("Copy blocked. Use Save backup to… instead."); }
   }
   else if(act==="parkbreak"){ openBreak(); }
+  else if(act==="shuffle"){ openBreak(ui.pbSpot); }
+  else if(act==="barspotter"){ openBarSpotter(); }
+  else if(act==="sph"){
+    ui.spotH = v;
+    document.querySelectorAll('[data-act="sph"]').forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.v===v)));
+  }
+  else if(act==="pin"){
+    try{
+      toast("Finding you…", 15000);
+      const p = await getPos(), near = nearSaved(p);
+      if(near){ toast("You already saved a bar here: "+near.name, 4000); return; }
+      const name = $("#spname").value.trim();
+      S.spots.push({id:uid(), name:name||"Bar "+(S.spots.length+1), lat:+p.lat.toFixed(5), lng:+p.lng.toFixed(5), height:ui.spotH==="low"?"low":"hang", note:"", ts:Date.now()});
+      save(); openBarSpotter(); toast("Pinned.");
+    }catch(err){ toast(err.message, 5000); }
+  }
+  else if(act==="locate"){
+    try{ toast("Finding you…", 15000); await getPos(); openBarSpotter(); toast("Distances updated."); }catch(err){ toast(err.message, 5000); }
+  }
+  else if(act==="scan"){ scanBars(); }
+  else if(act==="savescan"){
+    const s = ui.scan && ui.scan[parseInt(v,10)]; if(!s) return;
+    if(nearSaved(s)){ toast("Already saved."); return; }
+    S.spots.push({id:uid(), name:s.name, lat:s.lat, lng:s.lng, height:s.height, note:s.kind, ts:Date.now()});
+    save(); openBarSpotter(); toast("Saved "+s.name+".");
+  }
+  else if(act==="toggleh"){
+    const sp = S.spots.find(x=>x.id===v); if(sp){ sp.height = sp.height==="low" ? "hang" : "low"; save(); openBarSpotter(); }
+  }
+  else if(act==="trainhere"){ const sp = S.spots.find(x=>x.id===v); if(sp) openBreak(sp); }
+  else if(act==="delspot"){
+    const sp = S.spots.find(x=>x.id===v);
+    if(sp && confirm("Delete "+sp.name+"?")){ S.spots = S.spots.filter(x=>x.id!==v); save(); openBarSpotter(); }
+  }
+  else if(act==="quickset"){
+    const l = BY_ID[v], before = snap();
+    const s = await commitSession({level:v, vals:[l.t], ok:1, pain:false});
+    const a = afterSnap(before); render();
+    toast(a.newM.length ? "Mastered: "+BY_ID[a.newM[0]].name+"! +"+XP.mastery+" XP" : "+1 set logged for "+l.name+extras(a), 5000, s.id);
+  }
+  else if(act==="undo"){
+    S.sessions = S.sessions.filter(s=>s.id!==v); save(); clipDel(v); render(); toast("Undone.");
+  }
   else if(act==="logbreak"){ logBreak(); }
   else if(act==="ghsave"){
     const repo = $("#ghrepo").value.trim().replace(/^https?:\/\/github\.com\//,"").replace(/\/$/,""), token = $("#ghtoken").value.trim();
