@@ -132,6 +132,12 @@ select.field{appearance:auto}
 #lock .box{width:100%;max-width:360px}
 #lock h1{font-size:44px;margin-bottom:4px}
 .linkbtn{color:var(--mute);text-decoration:underline;font-size:14px;margin-top:18px}
+.pbtn{display:block;width:100%;min-height:56px;margin:2px 0 4px;border-radius:10px;background:var(--ink);color:var(--chalk);font:800 21px "Arial Narrow","Roboto Condensed",Arial,sans-serif;font-stretch:condensed;letter-spacing:.02em}
+.today{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:12px;color:var(--mute)}
+.dash{width:14px;height:5px;border-radius:3px;background:var(--line)}
+.dash.on{background:var(--ink)}
+.today span{margin-left:6px}
+.freeze{display:block;font-size:11px;font-weight:700;color:var(--bar);margin-top:2px}
 .warnbar{background:var(--rust);color:#fff;padding:10px 16px;font-size:14px;text-align:center}
 </style>
 </head>
@@ -187,12 +193,19 @@ const TRACKS = [
   {id:"u4", name:"Pike push-ups", kind:"reps", t:8, s:3, cues:["Hips high, head moves between the hands","Crown of the head lightly touches down","Full lockout"]},
   {id:"u5", name:"Archer push-ups", kind:"reps", t:5, s:3, cues:["Support arm stays straight","Chest travels over the working hand","Same reps each side"]},
   {id:"u6", name:"Pseudo-planche push-ups", kind:"reps", t:6, s:3, cues:["Hands by the hips, shoulders ahead of the hands","Hollow body, no sagging","Full lockout"]}
+ ]},
+ {id:"arm", name:"Joint Armor", levels:[
+  {id:"a1", name:"Tibialis raises", kind:"reps", t:20, s:3, cues:["Back and hips against a wall or pole, heels about 12 inches out","Lift your toes toward your shins, full range","Slow and controlled, no bouncing"]},
+  {id:"a2", name:"Backward walk, 60s", kind:"hold", t:60, s:3, cues:["Brisk pace on a flat path or slight incline","Tall posture, check behind you, clear path only","Keep going the whole minute"]},
+  {id:"a3", name:"Wall or pole sit, 45s", kind:"hold", t:45, s:3, cues:["Back flat on the wall or pole, knees near 90°","Weight through the whole foot, knees over the toes","If a knee complains, sit higher and stop at the first sign of pain"]},
+  {id:"a4", name:"McGill core: bird-dog and side plank", kind:"hold", t:10, s:3, cues:["Bird-dog: opposite arm and leg out, hips level, no twisting","Side plank: one straight line, hips high","Both sides every set; log the shorter side's time"]},
+  {id:"a5", name:"Single-leg glute bridge", kind:"reps", t:8, s:3, cues:["Full hip extension at the top, ribs down","No arch in the lower back","Same reps each side; log the weaker side"]}
  ]}
 ];
 const ALL = TRACKS.flatMap(t => t.levels.map((l,i) => ({...l, track:t.id, idx:i})));
 const BY_ID = Object.fromEntries(ALL.map(l => [l.id,l]));
 const NEEDED_DAYS = 3;
-const XP = {log:10, clean:30, proof:10, mastery:100};
+const XP = {log:5, set:10, proof:10, mastery:100};
 const RANKS = [
   [0,"Sidewalk"],[100,"Bar rookie"],[300,"Regular"],[700,"Gripper"],
   [1300,"Inverter"],[2200,"Lever chaser"],[3500,"Iron"]
@@ -239,15 +252,26 @@ const pad = n => String(n).padStart(2,"0");
 function today(){ const d = new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 function dayNum(s){ const [y,m,d] = s.split("-").map(Number); return Math.floor(Date.UTC(y,m-1,d)/864e5); }
 
+/* A set counts when it hit the target with every form check ticked and no pain.
+   Sets add up across the whole day; a day is "clean" once it has a full level's worth. */
+function okSets(s){ if(s.ok!==undefined) return s.ok; return s.clean ? s.vals.length : 0; }
 function levelStats(id){
-  const clean = S.sessions.filter(s => s.level===id && s.clean).sort((a,b)=>a.ts-b.ts);
-  const days = new Set(); let proof = false, masteredAt = null;
-  for(const s of clean){
-    days.add(s.date); if(s.proof) proof = true;
-    if(masteredAt===null && days.size>=NEEDED_DAYS && (!S.settings.needProof || proof)) masteredAt = s.ts;
+  const l = BY_ID[id];
+  const list = S.sessions.filter(s => s.level===id).sort((a,b)=>a.ts-b.ts);
+  const cnt = {}, prf = {}; let masteredAt = null;
+  const cleanOf = () => Object.keys(cnt).filter(d => cnt[d]>=l.s);
+  for(const s of list){
+    const k = okSets(s); if(k<=0) continue;
+    cnt[s.date] = (cnt[s.date]||0)+k; if(s.proof) prf[s.date] = true;
+    if(masteredAt===null){
+      const c = cleanOf();
+      if(c.length>=NEEDED_DAYS && (!S.settings.needProof || c.some(d=>prf[d]))) masteredAt = s.ts;
+    }
   }
-  return {days:days.size, proof, mastered:masteredAt!==null, masteredAt,
-          needsProof: days.size>=NEEDED_DAYS && S.settings.needProof && !proof};
+  const c = cleanOf(), proof = c.some(d=>prf[d]), t = cnt[today()]||0;
+  return {days:c.length, proof, mastered:masteredAt!==null, masteredAt,
+          needsProof: masteredAt===null && c.length>=NEEDED_DAYS && S.settings.needProof && !proof,
+          today:Math.min(l.s,t)};
 }
 function isMastered(id){ return levelStats(id).mastered; }
 function unlocked(l){
@@ -274,16 +298,17 @@ function rankInfo(xp){
   const next = RANKS[i+1];
   return {i, name:RANKS[i][1], floor:RANKS[i][0], next: next?next[0]:null, nextName: next?next[1]:null};
 }
+/* Weekday streak: Saturday and Sunday never break it. Training on a weekend still adds to it. */
+const isWeekendDn = dn => { const w = (dn+4)%7; return w===0 || w===6; };
+const weekendNow = () => { const w = new Date().getDay(); return w===0 || w===6; };
 function streaks(){
-  const days = [...new Set(S.sessions.map(s=>s.date))].map(dayNum).sort((a,b)=>a-b);
-  let best=0, run=0, prev=null;
-  days.forEach(d => { run = (prev!==null && d===prev+1) ? run+1 : 1; best = Math.max(best,run); prev=d; });
-  const t = dayNum(today());
-  let cur = 0;
-  if(days.length){
-    let last = days[days.length-1];
-    if(last===t || last===t-1){ cur=1; for(let k=days.length-2;k>=0;k--){ if(days[k]===days[k+1]-1) cur++; else break; } }
-  }
+  const T = new Set(S.sessions.map(s=>dayNum(s.date)));
+  if(!T.size) return {cur:0,best:0};
+  const first = Math.min(...T), last = Math.max(...T);
+  let best = 0, run = 0;
+  for(let d=first; d<=last; d++){ if(T.has(d)) run++; else if(!isWeekendDn(d)) run = 0; best = Math.max(best,run); }
+  const t = dayNum(today()); let cur = 0;
+  for(let d=t; d>=first; d--){ if(T.has(d)) cur++; else if(d===t || isWeekendDn(d)) continue; else break; }
   return {cur,best};
 }
 
@@ -294,11 +319,14 @@ const BADGES = [
   {id:"m1", name:"First rung", desc:"Master any level", ok:()=>totals().masteredN>=1},
   {id:"m5", name:"Five rungs", desc:"Master five levels", ok:()=>totals().masteredN>=5},
   {id:"m15", name:"Fifteen rungs", desc:"Master fifteen levels", ok:()=>totals().masteredN>=15},
-  {id:"s3", name:"Three in a row", desc:"Train three days in a row", ok:()=>streaks().best>=3},
-  {id:"s7", name:"Full week", desc:"Train seven days in a row", ok:()=>streaks().best>=7},
+  {id:"s3", name:"Three in a row", desc:"Three training days in a row (weekends never break it)", ok:()=>streaks().best>=3},
+  {id:"s7", name:"Full week", desc:"Seven training days in a row", ok:()=>streaks().best>=7},
   {id:"upside", name:"Upside down", desc:"Master the 6s inverted tuck hold", ok:()=>isMastered("i2")},
   {id:"lever", name:"Lever", desc:"Master the tuck front lever", ok:()=>isMastered("f1")},
-  {id:"track", name:"Track cleared", desc:"Master every level in one track", ok:()=>TRACKS.some(t=>t.levels.every(l=>isMastered(l.id)))}
+  {id:"track", name:"Track cleared", desc:"Master every level in one track", ok:()=>TRACKS.some(t=>t.levels.every(l=>isMastered(l.id)))},
+  {id:"coffee", name:"Coffee Break", desc:"Log a set between 09:00 and 15:30 on a weekday", ok:()=>S.sessions.some(s=>{ if(s.pain) return false; const d=new Date(s.ts), w=d.getDay(), m=d.getHours()*60+d.getMinutes(); return w>=1 && w<=5 && m>=540 && m<=930; })},
+  {id:"armor", name:"Bulletproof", desc:"Master 3 levels in Joint Armor", ok:()=>TRACKS.find(t=>t.id==="arm").levels.filter(l=>isMastered(l.id)).length>=3},
+  {id:"spont", name:"Spontaneous", desc:"Use the Park Break button 5 times", ok:()=>new Set(S.sessions.filter(s=>s.pb && !s.pain).map(s=>s.pb)).size>=5}
 ];
 const badgeSnapshot = () => BADGES.filter(b=>b.ok()).map(b=>b.id);
 
@@ -325,7 +353,7 @@ function render(){
   if(!storageOk) html += '<div class="warnbar">Saving is blocked in this browser. Your progress will be lost when you close the tab.</div>';
   html += '<div class="wrap"><header class="top"><div class="rankrow">'+
     '<h1 class="rank cond"><small>Rank '+(r.i+1)+' of '+RANKS.length+'</small>'+esc(r.name)+'</h1>'+
-    '<div class="streak"><b>'+st.cur+'</b>day streak<br>best '+st.best+'</div></div>'+
+    '<div class="streak"><b>'+st.cur+'</b>day streak<br>best '+st.best+(weekendNow()?'<span class="freeze">Weekend freeze active</span>':'')+'</div></div>'+
     '<div class="xpbar" role="progressbar" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+pct+'%"></i></div>'+
     '<div class="xpnote">'+xp+' XP · '+masteredN+' of '+ALL.length+' levels mastered'+(r.next?' · '+(r.next-xp)+' XP to '+esc(r.nextName):'')+'</div></header>';
   html += ({train:viewTrain, log:viewLog, badges:viewBadges, data:viewData}[ui.tab])();
@@ -337,7 +365,7 @@ function render(){
 }
 
 function viewTrain(){
-  let h = '<div class="chips" role="group" aria-label="Tracks">'+TRACKS.map(t=>{
+  let h = reminder()+'<button class="pbtn" data-act="parkbreak">🎲 4-Min Park Break</button><div class="chips" role="group" aria-label="Tracks">'+TRACKS.map(t=>{
     const m = t.levels.filter(l=>isMastered(l.id)).length;
     return '<button class="chip" aria-pressed="'+(ui.track===t.id)+'" data-act="track" data-v="'+t.id+'">'+t.name+'<em>'+m+'/'+t.levels.length+'</em></button>';
   }).join("")+'</div>';
@@ -351,7 +379,8 @@ function viewTrain(){
     let state = s.mastered ? "Mastered" : s.needsProof ? "Needs proof clip" : open ? (s.days+"/"+NEEDED_DAYS+" clean days") : "Locked";
     h += '<button class="rung '+cls+'" data-act="open" data-v="'+l.id+'" aria-label="'+esc(l.name)+', '+state+'">'+
       '<h3>'+esc(l.name)+'</h3><div class="tgt">'+fmtTarget(l)+'</div>'+
-      '<div class="pips">'+pips+'<span class="state">'+state+'</span></div></button>';
+      '<div class="pips">'+pips+'<span class="state">'+state+'</span></div>'+
+      (s.today>0 && !s.mastered ? '<div class="today">'+Array.from({length:l.s},(_,i)=>'<i class="dash'+(i<s.today?' on':'')+'"></i>').join("")+'<span>'+s.today+' of '+l.s+' sets today</span></div>' : '')+'</button>';
   });
   h += '</div>';
   if(!cur) h += '<div class="card"><b>Track cleared.</b><div class="muted">Every level here is mastered. Pick another track.</div></div>';
@@ -367,7 +396,7 @@ function viewLog(){
     const l = BY_ID[s.level]; if(!l) return;
     h += '<div class="sess"><div><b>'+esc(l.name)+'</b> <span class="muted">'+fmtDate(s.ts)+'</span></div>'+
       '<div style="margin:4px 0 6px">'+
-      (s.pain ? '<span class="tag warn">Pain, not counted</span>' : s.clean ? '<span class="tag ok">Clean</span>' : '<span class="tag">Practice</span>')+
+      (s.pain ? '<span class="tag warn">Pain, not counted</span>' : s.clean ? '<span class="tag ok">Clean</span>' : okSets(s)>0 ? '<span class="tag ok">Partial</span>' : '<span class="tag">Practice</span>')+(s.pb ? '<span class="tag">Park Break</span>' : '')+
       (s.proof ? '<span class="tag gold">Clip</span>' : '')+
       '<span class="muted">'+s.vals.join(" / ")+(l.kind==="hold"?" s":" reps")+' · +'+s.xp+' XP</span></div>'+
       (s.note ? '<div class="muted">'+esc(s.note)+'</div>' : '')+
@@ -397,9 +426,9 @@ function viewData(){
   '<button class="btn ghost block" data-act="copy">Copy backup text</button>'+
   '<label class="btn ghost block" style="cursor:pointer">Restore from file<input type="file" accept="application/json,.json" id="importFile" style="display:none"></label></div></div>'+
   '<div class="card"><b>Rules</b>'+
-  '<label class="cue" style="border:0"><input type="checkbox" id="needProof"'+(S.settings.needProof?' checked':'')+'><span>Require a proof clip on at least one clean session before a level counts as mastered</span></label>'+
-  '<p class="muted">A level is mastered after '+NEEDED_DAYS+' clean sessions on different days. A clean session means every set hit the target, every form check ticked, and no pain.</p></div>'+
-  lockCard()+
+  '<label class="cue" style="border:0"><input type="checkbox" id="needProof"'+(S.settings.needProof?' checked':'')+'><span>Require a proof clip on one of the clean days before a level counts as mastered</span></label>'+
+  '<p class="muted">A level is mastered after '+NEEDED_DAYS+' clean days. A set counts when it hits the target with every form check ticked and no pain. A day is clean once its sets add up to a full session, in one go or spread across the day.</p></div>'+
+  ghCard()+lockCard()+
   '<div class="card"><b>Install on your phone</b>'+
   '<p class="muted">iPhone: open in Safari, tap Share, then Add to Home Screen. Android: open in Chrome, tap the menu, then Install app. After that, use the home-screen icon every time so your data stays in one place.</p></div>'+
   '<div class="card"><b>Reset</b><p class="muted">Deletes every session on this device.</p><button class="btn danger" data-act="reset">Erase all data</button></div>';
@@ -419,7 +448,7 @@ function openSheet(id){
     h += '<div class="card" style="margin-top:14px"><b>Locked</b><div class="muted">Master first: '+blockedBy(l).map(esc).join(", ")+'.</div></div>';
     $("#panel").innerHTML = h; $("#sheet").classList.add("open"); return;
   }
-  h += '<h3 style="margin:18px 0 6px;font-size:20px">Log a session</h3>';
+  h += '<h3 style="margin:18px 0 2px;font-size:20px">Log your sets</h3><div class="muted">Today: '+s.today+' of '+l.s+' sets done. Did just one set? Fill in only that one; sets add up through the day.</div>';
   if(l.kind==="hold"){
     h += '<div class="timer"><output id="tout" aria-live="off">0.0</output><button class="btn small" id="tbtn" data-act="timer">Start</button>'+
          '<span class="muted">Stop fills the next empty set.</span></div>';
@@ -455,39 +484,89 @@ function toggleTimer(){
   }
 }
 
-async function saveSession(id){
-  const l = BY_ID[id];
-  const vals = Array.from({length:l.s},(_,i)=>{ const v = parseInt($("#set"+i).value,10); return isNaN(v)?0:v; });
-  if(vals.every(v=>v===0)){ toast("Enter at least one set first."); return; }
-  const cues = [...document.querySelectorAll(".cuebox")];
-  const formOk = cues.every(c=>c.checked);
-  const pain = $("#pain").checked;
-  const hitAll = vals.every(v=>v>=l.t);
-  const clean = hitAll && formOk && !pain;
-  const file = $("#clip").files[0];
-  const id2 = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function snap(){ return {m:ALL.filter(x=>isMastered(x.id)).map(x=>x.id), b:badgeSnapshot(), r:rankInfo(totals().xp).i}; }
+function afterSnap(before){
+  const a = snap(), rk = rankInfo(totals().xp);
+  return {newM:a.m.filter(x=>!before.m.includes(x)), newB:BADGES.filter(b=>b.ok() && !before.b.includes(b.id)), rankUp: rk.i>before.r ? rk.name : null};
+}
+async function commitSession({level, vals, ok, pain, note="", file=null, pb=null}){
+  const sid = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   let proof = false;
   if(file && !pain){
-    try{ await clipPut(id2,file); proof = true; }
+    try{ await clipPut(sid,file); proof = true; }
     catch(e){ toast("Couldn't store the clip. Session saved without it."); }
   }
-  const beforeM = ALL.filter(x=>isMastered(x.id)).map(x=>x.id);
-  const beforeB = badgeSnapshot(), beforeRank = rankInfo(totals().xp).i;
-  const xp = pain ? 0 : XP.log + (clean?XP.clean:0) + (proof?XP.proof:0);
-  S.sessions.push({id:id2, ts:Date.now(), date:today(), level:id, vals, clean, proof, pain, note:$("#note").value.trim(), xp});
-  save();
-  const afterM = ALL.filter(x=>isMastered(x.id)).map(x=>x.id);
-  const newM = afterM.filter(x=>!beforeM.includes(x));
-  const newB = BADGES.filter(b=>b.ok() && !beforeB.includes(b.id));
-  const rk = rankInfo(totals().xp);
+  const xp = pain ? 0 : XP.log + ok*XP.set + (proof?XP.proof:0);
+  const s = {id:sid, ts:Date.now(), date:today(), level, vals, ok, clean: ok>0 && ok===vals.length, proof, pain, note, xp};
+  if(pb) s.pb = pb;
+  S.sessions.push(s); save();
+  return s;
+}
+function extras(a){ return (a.rankUp?" Rank up: "+a.rankUp+".":"")+(a.newB.length?" Badge: "+a.newB[0].name+".":""); }
+
+async function saveSession(id){
+  const l = BY_ID[id];
+  const vals = [];
+  for(let i=0;i<l.s;i++){ const raw = $("#set"+i).value; if(raw!=="") vals.push(Math.max(0, parseInt(raw,10)||0)); }
+  if(!vals.length){ toast("Enter at least one set first."); return; }
+  const formOk = [...document.querySelectorAll(".cuebox")].every(c=>c.checked);
+  const pain = $("#pain").checked;
+  const ok = (pain || !formOk) ? 0 : vals.filter(v=>v>=l.t).length;
+  const before = snap();
+  const s = await commitSession({level:id, vals, ok, pain, note:$("#note").value.trim(), file:$("#clip").files[0]||null});
+  const a = afterSnap(before), st = levelStats(id);
   let msg;
   if(pain) msg = "Logged. Rest up. Pain sessions don't count toward progress.";
-  else if(newM.length) msg = "Mastered: "+BY_ID[newM[0]].name+"! +"+XP.mastery+" XP";
-  else if(clean){ const s = levelStats(id); msg = "Clean session. "+(s.needsProof?"Film one clean set to finish.":s.days+" of "+NEEDED_DAYS+" clean days.")+" +"+xp+" XP"; }
-  else msg = "Logged +"+xp+" XP. "+(!hitAll?"Hit every set target to make it count.":"Tick every form check to make it count.");
-  if(rk.i>beforeRank) msg += " Rank up: "+rk.name+".";
-  if(newB.length) msg += " Badge: "+newB[0].name+".";
-  closeSheet(); toast(msg, 4500);
+  else if(a.newM.length) msg = "Mastered: "+BY_ID[a.newM[0]].name+"! +"+XP.mastery+" XP";
+  else if(ok>0){
+    if(st.needsProof) msg = "Three clean days done. Film one clean set to finish this level.";
+    else if(st.today>=l.s) msg = "Day complete: "+st.days+" of "+NEEDED_DAYS+" clean days. +"+s.xp+" XP";
+    else msg = ok+" good set"+(ok>1?"s":"")+" logged. "+st.today+" of "+l.s+" today. +"+s.xp+" XP";
+  }
+  else msg = "Logged +"+s.xp+" XP. "+(!formOk?"Tick every form check":"Hit the target")+" for sets to count.";
+  closeSheet(); toast(msg+extras(a), 4500);
+}
+
+/* ---------- 4-minute park break ---------- */
+function pickBreak(){
+  const open = ALL.filter(unlocked);
+  const pool = arr => { const live = arr.filter(l=>!isMastered(l.id)); return live.length ? live : arr; };
+  const rnd = arr => arr[Math.floor(Math.random()*arr.length)];
+  const a = rnd(pool(open.filter(l=>l.track!=="arm")));
+  const jp = pool(open.filter(l=>l.track==="arm" || l.track==="core")).filter(l=>l.id!==a.id);
+  return [a, rnd(jp.length ? jp : open.filter(l=>l.id!==a.id))];
+}
+function openBreak(){
+  ui.pb = pickBreak();
+  const row = (l,i) => '<div class="card" style="margin:12px 0 0"><span class="tag">'+esc(TRACKS.find(t=>t.id===l.track).name)+'</span>'+
+    '<b style="font-size:19px">'+esc(l.name)+'</b><div class="muted">1 set · '+(l.kind==="hold"?l.t+" second hold":l.t+" reps")+'</div>'+
+    '<div class="muted" style="margin-top:4px;font-size:13px">'+l.cues.map(esc).join(" · ")+'</div>'+
+    '<label class="muted" for="pb'+i+'" style="display:block;margin-top:8px">What you did ('+(l.kind==="hold"?"seconds":"reps")+')</label>'+
+    '<input class="field pbin" id="pb'+i+'" type="number" inputmode="numeric" min="0" max="999" value="'+l.t+'"></div>';
+  $("#panel").innerHTML = '<div class="sheethead"><div><h2>4-Min Park Break</h2><div class="muted">Two quick sets, then back to the office.</div></div>'+
+    '<button class="close" data-act="closeSheet" aria-label="Close">×</button></div>'+
+    row(ui.pb[0],0)+row(ui.pb[1],1)+
+    '<label class="cue"><input type="checkbox" id="pbform" checked><span>Form was clean on both</span></label>'+
+    '<label class="cue pain"><input type="checkbox" id="pbpain"><span>Knee, joint or sharp pain. Stop and rest; these won\'t count.</span></label>'+
+    '<div class="row" style="margin-top:16px"><button class="btn block" data-act="logbreak">Log my sets (+15 XP each)</button>'+
+    '<button class="btn ghost block" data-act="parkbreak">🎲 Shuffle</button></div>';
+  $("#sheet").classList.add("open"); $("#panel").scrollTop = 0;
+}
+async function logBreak(){
+  const pain = $("#pbpain").checked, form = $("#pbform").checked, tap = Date.now().toString(36);
+  const before = snap(); let n = 0, good = 0, xp = 0;
+  for(let i=0;i<2;i++){
+    const v = parseInt($("#pb"+i).value,10); if(isNaN(v) || v<=0) continue;
+    const l = ui.pb[i], ok = (pain || !form) ? 0 : (v>=l.t ? 1 : 0);
+    const s = await commitSession({level:l.id, vals:[v], ok, pain, pb:tap});
+    n++; good += ok; xp += s.xp;
+  }
+  if(!n){ toast("Enter what you did first."); return; }
+  const a = afterSnap(before);
+  const msg = pain ? "Logged. Rest up. Pain doesn't count."
+    : a.newM.length ? "Mastered: "+BY_ID[a.newM[0]].name+"! +"+XP.mastery+" XP"
+    : good+" of "+n+" sets counted. +"+xp+" XP";
+  ui.pb = null; closeSheet(); toast(msg+extras(a), 4500);
 }
 
 /* ---------- toast ---------- */
@@ -502,18 +581,88 @@ function backupText(){ return JSON.stringify({app:"rungs", exported:new Date().t
 function download(){
   const blob = new Blob([backupText()],{type:"application/json"});
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob); a.download = "rungs-backup-"+today()+".json";
+  a.href = URL.createObjectURL(blob); a.download = "rungs-backup-"+today()+".json"; localStorage.setItem("rungs.lastdl", String(Date.now()));
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-async function importFile(file){
+function applyBackup(text){
   try{
-    const d = JSON.parse(await file.text());
+    const d = JSON.parse(text);
     const data = d.data || d;
     if(!Array.isArray(data.sessions)) throw new Error("bad");
-    if(S.sessions.length && !confirm("Replace the "+S.sessions.length+" sessions on this device with the backup?")) return;
+    if(S.sessions.length && !confirm("Replace the "+S.sessions.length+" sessions on this device with the backup?")) return false;
     S = Object.assign(blank(), data); S.settings = Object.assign({needProof:true}, data.settings||{});
-    save(); render(); toast("Backup restored.");
-  }catch(e){ toast("That file isn't a Rungs backup."); }
+    save(); render(); toast("Backup restored."); return true;
+  }catch(e){ toast("That isn't a Rungs backup."); return false; }
+}
+async function importFile(file){ applyBackup(await file.text()); }
+
+/* ---------- GitHub backup (private repo, dated files, never overwritten except same-day) ---------- */
+const GKEY = "rungs.gh";
+const getGH = () => { try{ return JSON.parse(localStorage.getItem(GKEY)); }catch(e){ return null; } };
+const putGH = g => localStorage.setItem(GKEY, JSON.stringify(g));
+function ghHeaders(g, raw){
+  return {Authorization:"Bearer "+g.token, Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28"};
+}
+function ghErr(code){
+  return code===401 ? "GitHub rejected the token. It may have expired or been mistyped."
+       : code===403 ? "The token lacks permission. It needs Contents: Read and write."
+       : code===404 ? "Repo not found. Check the name, and that the token covers that repo."
+       : "GitHub error "+code+".";
+}
+async function ghBackup(){
+  const g = getGH(); if(!g) throw new Error("Backup isn't set up yet.");
+  const url = "https://api.github.com/repos/"+g.repo+"/contents/backups/rungs-"+today()+".json";
+  let sha;
+  const ex = await fetch(url, {headers:ghHeaders(g)});
+  if(ex.ok) sha = (await ex.json()).sha; else if(ex.status!==404) throw new Error(ghErr(ex.status));
+  const body = {message:"Rungs backup "+today(), content:btoa(unescape(encodeURIComponent(backupText())))};
+  if(sha) body.sha = sha;
+  const r = await fetch(url, {method:"PUT", headers:Object.assign({"Content-Type":"application/json"}, ghHeaders(g)), body:JSON.stringify(body)});
+  if(!r.ok) throw new Error(ghErr(r.status));
+  g.last = Date.now(); putGH(g);
+}
+async function ghLatest(){
+  const g = getGH(); if(!g) throw new Error("Backup isn't set up yet.");
+  const base = "https://api.github.com/repos/"+g.repo+"/contents/";
+  const r = await fetch(base+"backups", {headers:ghHeaders(g)});
+  if(!r.ok) throw new Error(r.status===404 ? "No backups found in that repo yet." : ghErr(r.status));
+  const files = (await r.json()).filter(f=>/^rungs-\d{4}-\d{2}-\d{2}\.json$/.test(f.name)).sort((a,b)=>a.name<b.name?-1:1);
+  if(!files.length) throw new Error("No backups found in that repo yet.");
+  const f = files[files.length-1];
+  const fr = await fetch(base+f.path, {headers:ghHeaders(g,true)});
+  if(!fr.ok) throw new Error(ghErr(fr.status));
+  return {name:f.name, text:await fr.text()};
+}
+async function autoBackup(){
+  const g = getGH();
+  if(!g || !S.sessions.length) return;
+  if(g.last && Date.now()-g.last < 7*864e5) return;
+  try{ await ghBackup(); toast("Weekly backup saved to GitHub."); }catch(e){ toast("Weekly backup failed: "+e.message, 5000); }
+}
+function reminder(){
+  if(getGH() || !S.sessions.length) return "";
+  const last = parseInt(localStorage.getItem("rungs.lastdl")||"0",10);
+  if(last && Date.now()-last < 7*864e5) return "";
+  return '<div class="card"><b>Back up your log</b><div class="muted">Your progress only lives on this phone. Set up the weekly GitHub backup, or download a file.</div>'+
+    '<button class="btn small" style="margin-top:8px" data-act="tab" data-v="data">Open Backup</button></div>';
+}
+function ghCard(){
+  const g = getGH();
+  if(!g) return '<div class="card"><b>Weekly backup to GitHub</b>'+
+    '<p class="muted">Saves your log to a separate <b>private</b> repo once a week, and whenever you tap Back up now. If you ever erase the app, you can restore from it.</p>'+
+    '<details><summary class="muted">Setup, about 2 minutes</summary><ol class="muted">'+
+    '<li>On GitHub, create a new repository named <b>rungs-backup</b>. Set it to <b>Private</b> and tick "Add a README".</li>'+
+    '<li>Go to Settings, Developer settings, Personal access tokens, Fine-grained tokens, Generate new token.</li>'+
+    '<li>Under Repository access choose "Only select repositories" and pick rungs-backup. Under Permissions, Repository permissions, set <b>Contents</b> to Read and write.</li>'+
+    '<li>Paste the repo name and the token below.</li></ol></details>'+
+    '<input class="field" id="ghrepo" placeholder="username/rungs-backup" autocapitalize="none" autocorrect="off" spellcheck="false">'+
+    '<input class="field" type="password" id="ghtoken" placeholder="Access token" autocomplete="off">'+
+    '<button class="btn block" style="margin-top:8px" data-act="ghsave">Save and back up now</button></div>';
+  return '<div class="card"><b>Weekly backup to GitHub is on</b>'+
+    '<p class="muted">'+esc(g.repo)+'<br>Last backup: '+(g.last ? new Date(g.last).toLocaleString() : "never")+'</p>'+
+    '<div class="row"><button class="btn small" data-act="ghnow">Back up now</button>'+
+    '<button class="btn ghost small" data-act="ghrestore">Restore latest</button>'+
+    '<button class="btn danger small" data-act="ghoff">Remove token</button></div></div>';
 }
 
 /* ---------- app lock ---------- */
@@ -571,7 +720,7 @@ async function tryUnlock(){
   const msg = $("#lockmsg"), inp = $("#lockpw"), now = Date.now();
   if(now < blockedUntil){ msg.textContent = "Too many tries. Wait "+Math.ceil((blockedUntil-now)/1000)+" seconds."; return; }
   if(await checkPw(inp.value)){
-    fails = 0; $("#lock").classList.remove("show"); $("#lock").innerHTML = ""; render();
+    fails = 0; $("#lock").classList.remove("show"); $("#lock").innerHTML = ""; render(); autoBackup();
   } else {
     fails++; inp.value = "";
     if(fails>=5){ blockedUntil = Date.now() + Math.min(300, 5*Math.pow(2,fails-5))*1000; msg.textContent = "Too many tries. Wait a bit and try again."; }
@@ -611,10 +760,34 @@ document.addEventListener("click", async e=>{
     try{ await navigator.clipboard.writeText(backupText()); toast("Backup copied. Paste it somewhere safe."); }
     catch(err){ toast("Copy blocked. Use Download backup instead."); }
   }
+  else if(act==="parkbreak"){ openBreak(); }
+  else if(act==="logbreak"){ logBreak(); }
+  else if(act==="ghsave"){
+    const repo = $("#ghrepo").value.trim().replace(/^https?:\/\/github\.com\//,"").replace(/\/$/,""), token = $("#ghtoken").value.trim();
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){ toast("Enter the repo as username/rungs-backup."); return; }
+    if(!token){ toast("Paste your access token."); return; }
+    putGH({repo, token}); toast("Backing up…");
+    try{ await ghBackup(); render(); toast("Backed up. Weekly backups are on."); }
+    catch(err){ localStorage.removeItem(GKEY); toast(err.message, 6000); }
+  }
+  else if(act==="ghnow"){
+    toast("Backing up…");
+    try{ await ghBackup(); render(); toast("Backed up to GitHub."); }catch(err){ toast(err.message, 6000); }
+  }
+  else if(act==="ghrestore"){
+    try{
+      toast("Looking for your latest backup…");
+      const b = await ghLatest();
+      if(confirm("Restore "+b.name+"? This replaces the log on this device.")){ S.sessions.length = 0; const ok = applyBackup(b.text); if(!ok) { S = load(); } }
+    }catch(err){ toast(err.message, 6000); }
+  }
+  else if(act==="ghoff"){
+    if(confirm("Remove the token from this device? Weekly backups stop until you set it up again. Existing backups stay in your repo.")){ localStorage.removeItem(GKEY); render(); }
+  }
   else if(act==="unlock"){ tryUnlock(); }
   else if(act==="forgot"){
     if(confirm("Erase ALL sessions and clips on this device and remove the lock? Restore from a backup file afterwards if you have one.")){
-      S.sessions.forEach(s=>clipDel(s.id)); S = blank(); save(); localStorage.removeItem(LKEY);
+      S.sessions.forEach(s=>clipDel(s.id)); S = blank(); save(); localStorage.removeItem(LKEY); localStorage.removeItem(GKEY);
       fails = 0; blockedUntil = 0; $("#lock").classList.remove("show"); $("#lock").innerHTML = ""; ui.tab = "train"; render(); toast("Erased. Lock removed.");
     }
   }
@@ -653,7 +826,7 @@ document.addEventListener("input", e=>{
  document.addEventListener("keydown", e=>{ if(e.key==="Enter" && e.target.id==="lockpw") tryUnlock(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && $("#sheet").classList.contains("open")) closeSheet(); });
 
-if(getLock()) showLock(); else render();
+if(getLock()) showLock(); else { render(); autoBackup(); }
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{})); }
 </script>
 </body>
